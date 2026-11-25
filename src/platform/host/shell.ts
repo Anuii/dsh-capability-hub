@@ -4,7 +4,7 @@
  * 职责：
  *   1. 解析 HubContext；
  *   2. 加载 DSH 官方 MCP 插件与 yaml（失败只降级）；
- *   3. 按依赖顺序装载各功能模块（6 个真实模块 + health + 可选「故意失败」演示），
+ *   3. 按依赖顺序装载各功能模块（7 个真实模块 + health + 可选「故意失败」演示），
  *      每个模块独立 try/catch，失败只记账（见 modules.ts 的 createFeatureModuleEntries）；
  *   4. 接 agent 事件（按会话的 MCP 服务器挂到 agent.ctx 上），再让 MCP 运行时挂载全局服务器（ADR-0010）；
  *   5. 挂 HTTP 路由（前缀 /api/dsh-capability-hub/，继承 DSH browser-auth）；

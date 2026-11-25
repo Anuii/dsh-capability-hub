@@ -18,6 +18,11 @@
  *   p16      仓库视图：从搜索结果「浏览」某个仓库后（结果出现在输入区下方并自动滚到可见）
  *   p19/p20  提示词标签（全局 / 当前工作区两组）
  *   p21/p22  提示词详情抽屉（等宽文本框；只读打开，不改任何文件）
+ *   p31/p32  预设标签
+ *   p33/p34  保存当前为预设对话框
+ *   p35/p36  预设列表（当前匹配）
+ *   p37/p38  预设提示词编辑器
+ *   p39/p40  提示词覆盖确认
  *   pages-facts.json  每一步的 DOM 事实（标签、彩色元素统计、每行可见控件数）
  *
  * 不新建会话：会话存储与桌面版共用（AGENTS.md 硬规则 3）。
@@ -328,7 +333,7 @@ const AUDIT = `(() => {
   if (!page) return null;
   const visible = (n) => { const s = getComputedStyle(n); const r = n.getBoundingClientRect(); return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 && r.width > 0 && r.height > 0; };
   const shown = (n) => { for (let x = n; x && x !== page; x = x.parentElement) { if (x.hidden || !visible(x)) return false; } return true; };
-  const rows = [...page.querySelectorAll('[role=button]')].filter((n) => shown(n) && n.getBoundingClientRect().height >= 40 && n.closest('[role=dialog]') === null);
+  const rows = [...page.querySelectorAll('[role=button], [data-testid^=preset-row-]')].filter((n) => shown(n) && n.getBoundingClientRect().height >= 40 && n.closest('[role=dialog]') === null);
   const controlsPerRow = rows.map((row) => [...row.querySelectorAll('button, input, [role=switch], [role=checkbox], select')].filter((c) => shown(c)).length);
   const sat = (c) => { const m = /rgba?\\(([^)]+)\\)/.exec(c); if (!m) return 0; const [r, g, b, a = 1] = m[1].split(',').map(Number); if (a < 0.2) return 0; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx === 0 ? 0 : (mx - mn) / mx; };
   const colored = [...page.querySelectorAll('*')].filter((n) => shown(n) && n.children.length === 0 && (sat(getComputedStyle(n).color) > 0.35 || sat(getComputedStyle(n).backgroundColor) > 0.35)).map((n) => (n.getAttribute('data-testid') || n.tagName) + ':' + (n.textContent || '').trim().slice(0, 16));
@@ -553,6 +558,53 @@ FACTS.promptsEditorLength = await evaluate(
   "(() => { const n = document.querySelector('[data-testid=prompts-editor]'); return n ? n.value.length : null; })()",
 );
 await pair("p21", "prompts-drawer");
+await escape();
+
+// ---- 预设 --------------------------------------------------------------------
+await clickTestId("capability-hub-tab-presets");
+await sleep(1200);
+FACTS.presetsAudit = await evaluate(AUDIT);
+FACTS.presetsRows = await evaluate(
+  "[...document.querySelectorAll('[data-testid^=preset-row-]')].map((n) => n.getAttribute('data-testid'))",
+);
+await pair("p31", "presets");
+await clickTestId("presets-create");
+await sleep(500);
+FACTS.presetNameDialog = await evaluate("!!document.querySelector('[data-testid=preset-name-dialog]')");
+await pair("p33", "preset-create");
+await evaluate(
+  "(() => { const n = document.querySelector('[data-testid=preset-name-input]'); if (!n) return false; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(n, '截图-工作'); n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
+);
+await clickTestId("preset-name-confirm");
+await sleep(1200);
+FACTS.presetsRows = await evaluate(
+  "[...document.querySelectorAll('[data-testid^=preset-row-]')].map((n) => n.getAttribute('data-testid'))",
+);
+FACTS.presetsRowAudit = await evaluate(AUDIT);
+await pair("p35", "presets-row");
+const shotPresetId = await evaluate(
+  "fetch('api/dsh-capability-hub/presets/list').then((r) => r.json()).then((b) => b.data?.presets?.find((item) => item.name === '截图-工作')?.id ?? '')",
+);
+if (!shotPresetId) throw new Error("找不到截图专用预设");
+await clickTestId("preset-row-" + shotPresetId);
+await sleep(500);
+FACTS.presetPromptDrawer = await evaluate("!!document.querySelector('[data-testid=preset-prompt-editor]')");
+await pair("p37", "preset-prompt");
+await evaluate(
+  "(() => { const n = document.querySelector('[data-testid=preset-prompt-editor]'); if (!n) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(n, '截图-提示词'); n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
+);
+await clickTestId("preset-prompt-save");
+await sleep(600);
+await clickTestId("preset-prompt-close");
+await sleep(300);
+await clickTestId("preset-apply-" + shotPresetId);
+await sleep(400);
+FACTS.presetApplyDialog = await evaluate("!!document.querySelector('[data-testid=preset-apply-dialog]')");
+await pair("p39", "preset-apply-confirm");
+await escape();
+await evaluate(
+  "fetch('api/dsh-capability-hub/presets/list').then((r) => r.json()).then((b) => { const p = b.data?.presets?.find((item) => item.name === '截图-工作'); if (!p) return 200; return fetch('api/dsh-capability-hub/presets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: p.id }) }).then((r) => r.status); })",
+);
 await escape();
 
 FACTS.console = consoleLines.filter((line) => /capability-hub|error/i.test(line)).slice(0, 20);

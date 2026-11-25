@@ -1,9 +1,8 @@
 # dsh-capability-hub（能力中心）
 
-A plugin for DeepSeek Harness (DSH) that puts three things in one page: **prompts** (the AGENTS.md
-files DSH loads), **skills** (browse / toggle / install / update), and **MCP servers** (JSON config;
-DSH's official `@deepseek-ai/dsh-mcp-client` plugin does the connecting and registers every tool as
-`mcp__<server>__<tool>`).
+A plugin for DeepSeek Harness (DSH) that puts prompts, skills, MCP servers and reusable enablement
+presets in one page. DSH's official `@deepseek-ai/dsh-mcp-client` plugin connects MCP servers and
+registers every tool as `mcp__<server>__<tool>`.
 The UI is Chinese-only. Runs locally; interfaces sit behind DSH's own `/api` authentication.
 Licensed under the MIT License.
 
@@ -11,8 +10,8 @@ Licensed under the MIT License.
 
 ## 这是什么
 
-「能力中心」是 DSH 的一个插件，把三件平时要靠手改文件完成的事收进一个页面。标签顺序是
-**提示词 / 技能 / MCP**，默认打开「提示词」。
+「能力中心」是 DSH 的一个插件，把平时要靠手改文件完成的事收进一个页面。标签顺序是
+**提示词 / 技能 / MCP / 预设**，默认打开「提示词」。
 
 ### 提示词（0.8.0 起）
 管理 DSH 会加载的 `AGENTS.md` / `CLAUDE.md` 一类文件：全局 `~/.dsh` 一份，加上当前会话工作区
@@ -44,12 +43,18 @@ Licensed under the MIT License.
   完整信息看 `GET /api/dsh-capability-hub/health` 的 `mcpServers`（与 `boot.json`），要重试就重启 DSH。
   MCP 页不显示运行状态（0.9.0 起没有状态点、工具数、工具清单与「重新连接」）。
 
+### 预设
+- 把全局提示词副本，以及可写用户级技能与 MCP 的启停状态保存成命名预设，之后一键恢复；
+- 可在预设里独立编辑提示词，保存副本不影响当前文件；应用且正文将变化时先确认，旧正文进回收站；
+- 支持用当前状态更新、重命名、删除与「当前匹配」；不内置任何场景；
+- 应用时未记录的受管项会关闭，已不存在的记录跳过；项目项、内置和只读技能不在管理范围内；不生成 temp。
+
 插件是「永不失败外壳」：每个功能模块独立加载，任何一个出问题只降级并给出原因，
 不影响其余模块，也不会让 `dsh web` 启动失败。
 
 ## 界面
 
-三个标签，下划线式：**提示词 / 技能 / MCP**，默认落在「提示词」。每页的界面规格与设计原则见
+四个标签，下划线式：**提示词 / 技能 / MCP / 预设**，默认落在「提示词」。每页的界面规格与设计原则见
 [docs/UI-DESIGN.md](docs/UI-DESIGN.md)；想在本地看效果，按 [docs/DEV.md](docs/DEV.md) 在测试 profile
 里跑一遍（截图脚本 `scripts/ui-shot-pages.mjs` 会输出亮 / 暗两套）。
 

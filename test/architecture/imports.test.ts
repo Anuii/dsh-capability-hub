@@ -38,10 +38,12 @@ type Zone =
   | "host:mcp-runtime"
   | "host:prompts"
   | "host:mcp-registry"
+  | "host:presets"
   | "host:platform"
   | "client:skills"
   | "client:mcp"
   | "client:prompts"
+  | "client:presets"
   | "client:platform"
   | "kit"
   | "contract"
@@ -57,10 +59,12 @@ const ZONES: Array<[RegExp, Zone]> = [
   [/^mcp\/runtime\//, "host:mcp-runtime"],
   [/^prompts\/files\//, "host:prompts"],
   [/^mcp\/registry\//, "host:mcp-registry"],
+  [/^presets\/manage\//, "host:presets"],
   [/^platform\/host\//, "host:platform"],
   [/^skills\/client\//, "client:skills"],
   [/^mcp\/client\//, "client:mcp"],
   [/^prompts\/client\//, "client:prompts"],
+  [/^presets\/client\//, "client:presets"],
   [/^platform\/client\//, "client:platform"],
   [/^kit\//, "kit"],
   [/^[a-z-]+\/contract\//, "contract"],
@@ -80,12 +84,14 @@ const isHostFeature = (zone: Zone): boolean =>
   zone === "host:mcp-config" ||
   zone === "host:mcp-runtime" ||
   zone === "host:prompts" ||
-  zone === "host:mcp-registry";
+  zone === "host:mcp-registry" ||
+  zone === "host:presets";
 const isHost = (zone: Zone): boolean => isHostFeature(zone) || zone === "host:platform";
 const isClient = (zone: Zone): boolean =>
   zone === "client:skills" ||
   zone === "client:mcp" ||
   zone === "client:prompts" ||
+  zone === "client:presets" ||
   zone === "client:platform" ||
   zone === "kit";
 /** 客户端外壳对功能公开的文件。 */
@@ -220,4 +226,9 @@ test("架构规则本身：每条规则都能拦住它要拦的东西", () => {
   assert.match(check("mcp/registry/module.ts", "mcp/config/module.ts")!, /规则 1/);
   assert.equal(check("mcp/registry/module.ts", "mcp/rules/registry-map.ts"), undefined);
   assert.equal(check("mcp/client/x.ts", "mcp/rules/registry-map.ts"), undefined);
+  assert.equal(check("platform/host/modules.ts", "presets/manage/module.ts"), undefined);
+  assert.match(check("presets/manage/x.ts", "skills/local/y.ts")!, /规则 1/);
+  assert.match(check("presets/client/x.ts", "prompts/client/y.ts")!, /规则 5/);
+  assert.equal(check("presets/client/x.ts", "presets/contract/presets.ts", true), undefined);
+  assert.equal(check("presets/manage/x.ts", "presets/rules/snapshot.ts"), undefined);
 });

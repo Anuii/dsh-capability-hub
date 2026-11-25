@@ -14,7 +14,7 @@ import * as React from "react";
 import type { FieldError } from "../../platform/contract/host.ts";
 import { Button, Toast } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TabProps } from "../../platform/client/tab-props.ts";
-import { Banner, Toolbar, useStoreState } from "../../kit/index.ts";
+import { Banner, Toolbar, useActiveRefresh, useStoreState } from "../../kit/index.ts";
 import type { MenuItem } from "../../kit/index.ts";
 import { AddSkillDrawer } from "./remote/install-view.tsx";
 import { useSkillsRemoteMenu } from "./remote/batch.tsx";
@@ -71,6 +71,7 @@ function SkillsTabInner(props: TabProps): React.ReactElement {
     useStoreState(store.state);
   React.useEffect(() => store.setWorkspace(workspace), [store, workspace]);
   React.useEffect(() => void store.reloadTrash(), [store]);
+  useActiveRefresh(props.active, () => store.reloadAll());
   const [trashOpen, setTrashOpen] = React.useState<boolean>(false);
   const [addOpen, setAddOpen] = React.useState<boolean>(false);
   const [query, setQuery] = React.useState<string>("");

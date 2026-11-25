@@ -5,8 +5,8 @@
 ```
 src/
   platform/   外壳
-    host/       组装六个宿主模块、接 DSH（路由、MCP 工具注册、会话事件、读组合配置、加载 DSH 自带的 MCP SDK 与 yaml）
-    client/     页头、两个标签、HTTP 客户端 api.ts、标签契约 tab-props.ts
+    host/       组装七个宿主模块、接 DSH（路由、MCP 工具注册、会话事件、读组合配置、加载 DSH 自带的 MCP SDK 与 yaml）
+    client/     页头、标签、HTTP 客户端 api.ts、标签契约 tab-props.ts
     contract/   外壳 ↔ 宿主模块：HubContext、HubModule、RouteTable、HubError、FieldError
   skills/     技能
     local/      宿主·本地技能：扫描技能目录、frontmatter 判断与「只改一行」启停（frontmatter/）、回收站
@@ -26,6 +26,11 @@ src/
                 新建、停用启用、回收站；「读 DSH 的组合配置」由外壳 prompt-settings.ts 注入
     client/     提示词页（待建）
     contract/   prompts.ts（HTTP 形状）
+  presets/    预设
+    manage/     宿主·version 2 预设存储、提示词副本、快照、应用编排与路由
+    rules/      启用 ID、当前匹配与缺失记录的纯规则
+    client/     预设页（保存、覆盖、重命名、删除、应用）
+    contract/   presets.ts（HTTP 形状与类别适配器类型）
   kit/        界面组件、样式写法（css.ts）、折叠（fold.ts）、状态仓库（store.ts）
   shared/     宿主与客户端共用的叶子工具：错误码、错误文字、请求参数；node/ 是只给宿主用的文件读写（原子写只有这一份）
 test/         与 src/ 同构；test/architecture/ 守 import 规则
@@ -35,7 +40,7 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 
 由 `test/architecture/imports.test.ts` 强制，违反即单测失败：
 
-1. 六个宿主模块（skills/local、skills/remote、mcp/config、mcp/runtime、prompts/files、mcp/registry）互不 import，只通过外壳注入的接口协作（例如外壳把本地技能的 `SkillsLocalApi` 交给远程技能，把配置模块的 `McpConfigSource` 交给运行时，把读好的提示词设置 `PromptSettings` 交给提示词模块）；
+1. 七个宿主模块（skills/local、skills/remote、mcp/config、mcp/runtime、prompts/files、mcp/registry、presets/manage）互不 import，只通过外壳注入的接口协作（例如外壳把本地技能的 `SkillsLocalApi` 交给远程技能，把配置模块的 `McpConfigSource` 交给运行时，把三类启停适配器与提示词内容适配器交给 presets/manage）；
 2. 宿主外壳不引用客户端；客户端（功能、外壳、kit）不引用宿主代码；
 3. 客户端功能之间互不 import，只用客户端外壳公开的 `api.ts` 与 `tab-props.ts`；kit 只引用 kit；
 4. 契约只放类型，只引用契约，别人只能 `import type` 它（构建时擦除，浏览器产物里没有宿主代码，ADR-0002）；
@@ -44,13 +49,13 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 
 ## 宿主半
 
-`platform/host/index.ts` 是入口：`shell.ts` 解析上下文、加载 DSH 自带的官方 MCP 插件 `@deepseek-ai/dsh-mcp-client`（`mcp-client-loader.ts`）与 yaml（都不打包，ADR-0006 / ADR-0010），再按依赖顺序装载模块：**mcp-config → skills-local → skills-remote（与 skills-local 互相绑定 lock 条目）→ mcp-runtime → prompts-files → mcp-registry**（prompts-files 不依赖任何其他功能模块；mcp-registry 只依赖 mcp-config 的现有服务器名去重。两者排在最后只是为了不改前面的顺序）。每个模块独立 try/catch：任何一个失败只让它自己降级（health 里看得到原因），DSH 照常运行。之后外壳接上 agent 事件（`agent-hook.ts`：按会话的服务器挂到 `agent.ctx`），再让 mcp-runtime 把全局服务器挂到插件根作用域。连接、工具注册、图片、MCP 资源、断线重连、服务器用法说明进提示词都由官方插件负责（ADR-0010）。
+`platform/host/index.ts` 是入口：`shell.ts` 解析上下文、加载 DSH 自带的官方 MCP 插件 `@deepseek-ai/dsh-mcp-client`（`mcp-client-loader.ts`）与 yaml（都不打包，ADR-0006 / ADR-0010），再按依赖顺序装载模块：**mcp-config → skills-local → skills-remote（与 skills-local 互相绑定 lock 条目）→ mcp-runtime → prompts-files → presets-manage → mcp-registry**（prompts-files 不依赖任何其他功能模块；mcp-registry 只依赖 mcp-config 的现有服务器名去重。两者排在最后只是为了不改前面的顺序）。每个模块独立 try/catch：任何一个失败只让它自己降级（health 里看得到原因），DSH 照常运行。之后外壳接上 agent 事件（`agent-hook.ts`：按会话的服务器挂到 `agent.ctx`），再让 mcp-runtime 把全局服务器挂到插件根作用域。连接、工具注册、图片、MCP 资源、断线重连、服务器用法说明进提示词都由官方插件负责（ADR-0010）。
 
 路由由各模块的 `routes` 汇总，统一挂在 `/api/dsh-capability-hub/` 下，响应是 `{ ok, data }` / `{ ok: false, error }` 信封；错误码与工厂在 `shared/errors.ts`。磁盘数据都在 `~/.dsh/storages/dsh-capability-hub`，另外读写 `~/.agents/.skill-lock.json`（与 `npx skills` 兼容）。
 
 ## 客户端半
 
-`platform/client/index.tsx` 导出 `apply`：注入样式、注册侧栏行与中央面板。面板（`panel.tsx`）同时挂载技能页与 MCP 页，切换只改 `hidden`。每个页面分三层（ADR-0005）：
+`platform/client/index.tsx` 导出 `apply`：注入样式、注册侧栏行与中央面板。面板（`panel.tsx`）同时挂载提示词、技能、MCP 与预设页，切换只改 `hidden`；标签重新激活时刷新数据。每个页面分三层（ADR-0005）：
 
 - **规则**：视图模型（如 `skills/client/row.ts`「一行技能长什么样」、`mcp/client/view-model.ts`）与状态仓库（技能页 `skills-store.ts`、仓库视图 `remote/repo-view-store.ts`、来源 `remote/source-flow.ts`；MCP 页 `servers-store.ts`、运行状态 `runtime-store.ts`），不碰 React，经数据 adapter 访问宿主，单测用内存 fake；
 - **数据**：`data.ts` 调 `api.get / api.post`，补成安全形状，类型来自契约；接口错误的错误码与逐字段错误用 `api.ts` 的 `errorCodeOf` / `fieldErrorsOf` 解析；
@@ -75,6 +80,7 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 | GitHub 镜像（前缀式）与直连降级                   | `skills/remote/settings.ts`（校验、落盘、能力探测结果）+ `skills/remote/github.ts`（applyMirror / archiveUrl / apiRequest 直连→镜像降级 / probeDirect / probeMirror，D-B19） |
 | 搜索缓存（skills.sh / Registry 回落）             | `shared/node/search-cache.ts`（每关键词 1 条、20 条 LRU、原子写）；接入在 `skills/remote/routes.ts` 与 `mcp/registry/module.ts` |
 | DSH 会加载哪些提示词、提示词怎么编辑/启停         | 宿主 `prompts/files/`（发现在 `discover.ts`，读写在 `api.ts`）；候选名与预算规则在 `prompts/rules/`；读 DSH 组合配置在 `platform/host/prompt-settings.ts` |
+| 预设快照、当前匹配、应用与失败汇总                   | `presets/rules/` 与 `presets/manage/`；启停与提示词内容适配器在 `platform/host/preset-adapters.ts`（ADR-0011） |
 | 新接口                                           | 宿主模块的 routes + `contract/` 里的形状 + 客户端 `data.ts`                                                                         |
 
 决策：产品决策在 [DECISIONS.md](DECISIONS.md)，架构决策在 [adr/](adr/)。

@@ -377,16 +377,17 @@ Host/Origin 信任闸 + browser-auth 是 `dsh-client-connection` 注册的 **pre
     node scripts\ui-shot-pages.mjs [--suffix v2]               # 真实页面的亮色 / 暗色验收截图（UI-DESIGN 第 5 节）
     node scripts\ui-walk-mcp.mjs                               # MCP 页操作走查：粘贴 JSON 添加、连上、重新连接、启停、JSON 编辑、删除
     node scripts\ui-walk-skills.mjs                            # 技能「来源」走查：手动登记、取消登记（不联网）
+    node scripts\ui-walk-presets.mjs                           # 预设页走查：保存、正文独立编辑与覆盖确认、往返应用、新增项关闭、更新、重命名、删除、无 temp
     node scripts\ui-walk-prompts.mjs                           # 提示词页走查：改一行保存、回收站恢复、停用启用（只动「全局」那一行的夹具文件）
 
 脚本自己从启动日志里取令牌，用 Edge headless + CDP 打开页面：关掉「预览版说明」模态框 →
-点开侧栏「能力中心」→ 依次切两个标签（每步一张 PNG）→ 读取 DOM 事实写成 `facts.json`。
+点开侧栏「能力中心」→ 依次切各标签（每步一张 PNG）→ 读取 DOM 事实写成 `facts.json`。
 `ui-shot-kit.mjs` 额外拍 kit 预览的亮色 / 暗色 / 悬停 / 抽屉态（kit 预览只在开发构建里有：`node build.mjs --dev`，`dev-link.ps1` 默认就是）。
 `ui-shot-pages.mjs` 拍技能页（默认 / 展开 DSH 内置并悬停）、仓库视图（默认 / 展开仓库列表并勾选）、
-MCP 页、「添加服务器」（粘贴 JSON）与服务器抽屉，
+MCP 页、「添加服务器」（粘贴 JSON）与服务器抽屉、预设页 / 新建对话框 / 当前匹配列表 / 提示词编辑器 / 覆盖确认，
 亮色暗色各一张，并在 `pages-facts.json` 里统计每行未悬停时可见的控件数与彩色元素。
 
-`ui-walk-mcp.mjs` / `ui-walk-skills.mjs` / `ui-walk-prompts.mjs` 用真实点击走一遍 MCP 页 / 技能「来源」/ 提示词页
+`ui-walk-mcp.mjs` / `ui-walk-skills.mjs` / `ui-walk-presets.mjs` / `ui-walk-prompts.mjs` 用真实点击走一遍 MCP 页 / 技能「来源」/ 预设页 / 提示词页
 （期望末行 `UI-WALK-…-RESULT pass=N fail=0`），只改夹具数据，结束时撤销自己做的改动。
 `ui-walk-prompts.mjs` 只碰「全局」那一行（测试 profile 里是 `devOverrides.homeDir` 指向的 `.dev/home/.dsh/AGENTS.md`），
 绝不在「当前工作区」组里编辑 / 新建 / 启停——那一组指向使用者真实项目里的 AGENTS.md；夹具文件不存在时它会先新建并保留。
@@ -441,8 +442,8 @@ DSH 网页端每次加载都会读 localStorage 的 `dsh.sessions.current`：指
       cordis.patch.yml       插件交给 DSH 的装配声明（只 insert，不写 config）
       package.json           files 白名单 = 打包内容
       src/
-        host/                宿主半：平台外壳 + skills-local / skills-remote / mcp-config / mcp-runtime
-        client/              客户端半：外壳、技能 / MCP / 提示词三个标签页、共用 UI kit
+        host/                宿主半：平台外壳 + skills-local / skills-remote / mcp-config / mcp-runtime / presets-manage
+        client/              客户端半：外壳、技能 / MCP / 提示词 / 预设四个标签页、共用 UI kit
       test/                  node:test 单测 + 夹具
       scripts/               开发脚本：打包、测试 profile、link 暂存、热同步、冒烟、截图
       docs/                  开发文档、客户端指南、宿主 primitives 参考、设计决策

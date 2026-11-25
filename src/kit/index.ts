@@ -1,5 +1,5 @@
 /**
- * kit —— 能力中心三个标签页共用的 UI 组件层。
+ * kit —— 能力中心各标签页共用的 UI 组件层。
  *
  * 用法（完整说明见 docs/CLIENT-GUIDE.md「kit 使用说明」）：
  *
@@ -22,6 +22,7 @@ export { useFold } from "./use-fold.ts";
 export { createStore } from "./store.ts";
 export type { Store } from "./store.ts";
 export { useStoreState } from "./use-store.ts";
+export { useActiveRefresh } from "./use-active-refresh.ts";
 export type { Fold } from "./use-fold.ts";
 export {
   countByPredicates,

@@ -25,7 +25,16 @@
 import * as React from "react";
 import { Button, Modal, SegmentedControl, Switch, Toast } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TabProps } from "../../platform/client/tab-props.ts";
-import { Banner, Drawer, EmptyState, SkeletonRows, Toolbar, kit, useStoreState } from "../../kit/index.ts";
+import {
+  Banner,
+  Drawer,
+  EmptyState,
+  SkeletonRows,
+  Toolbar,
+  kit,
+  useActiveRefresh,
+  useStoreState,
+} from "../../kit/index.ts";
 import { JsonPasteView } from "./intake/json-paste.tsx";
 import { RegistrySearchView } from "./registry/registry-view.tsx";
 import { fetchHealth } from "../../platform/client/api.ts";
@@ -88,8 +97,8 @@ class TabErrorBoundary extends React.Component<{ children: React.ReactNode }, { 
   }
 }
 
-/** 本页不需要外壳给 TabProps（没有当前工作区、也不上报标签红点，见文件头）。 */
-function McpTabInner(): React.ReactElement {
+/** MCP 页只需要 TabProps.active，在重新激活时刷新被预设改写的开关。 */
+function McpTabInner(props: TabProps): React.ReactElement {
   const [panel, setPanel] = React.useState<Panel | undefined>(undefined);
   const [addOpen, setAddOpen] = React.useState<boolean>(false);
   /** 添加服务器的两种方式：粘贴 JSON（默认）与从 Official Registry 搜索。 */
@@ -100,6 +109,7 @@ function McpTabInner(): React.ReactElement {
   const store = React.useMemo(() => createServersStore(serversApi), []);
   const { config, loadError, loading, busy, deleting, notice } = useStoreState(store.state);
   React.useEffect(() => void store.reload(), [store]);
+  useActiveRefresh(props.active, () => store.reload());
 
   /**
    * 连接失败提示（0.9.0 瘦身后唯一的运行状态信息）：读 GET health 的 mcpServers。
@@ -371,13 +381,12 @@ function McpTabInner(): React.ReactElement {
 /**
  * MCP 标签页（对外只导出这一个）。
  *
- * 签名照旧接受 TabProps（外壳统一传）：本页 0.9.0 起不读其中任何字段——
- * 不需要当前工作区，也不再上报标签红点。
+ * 签名照旧接受 TabProps（外壳统一传）：不读工作区，只用 active 刷新数据。
  */
-export function McpTab(_props: TabProps): React.ReactElement {
+export function McpTab(props: TabProps): React.ReactElement {
   return (
     <TabErrorBoundary>
-      <McpTabInner />
+      <McpTabInner {...props} />
     </TabErrorBoundary>
   );
 }

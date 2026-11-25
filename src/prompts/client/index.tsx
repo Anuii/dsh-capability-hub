@@ -15,7 +15,7 @@ import * as React from "react";
 import { Button, Toast } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { FieldError } from "../../platform/contract/host.ts";
 import type { TabProps } from "../../platform/client/tab-props.ts";
-import { Banner, Toolbar, useStoreState } from "../../kit/index.ts";
+import { Banner, Toolbar, useActiveRefresh, useStoreState } from "../../kit/index.ts";
 import type { MenuItem } from "../../kit/index.ts";
 import { promptsApi } from "./data.ts";
 import { createPromptsStore } from "./prompts-store.ts";
@@ -68,6 +68,7 @@ function PromptsTabInner(props: TabProps): React.ReactElement {
     useStoreState(store.state);
   React.useEffect(() => store.setWorkspace(workspace), [store, workspace]);
   React.useEffect(() => void store.reloadTrash(), [store]);
+  useActiveRefresh(props.active, () => store.reloadAll());
 
   const [trashOpen, setTrashOpen] = React.useState<boolean>(false);
   const [createOpen, setCreateOpen] = React.useState<boolean>(false);

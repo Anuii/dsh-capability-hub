@@ -13,6 +13,7 @@
  *         由本文件的 createFeatureModuleEntries() 按依赖顺序接入（见该函数顶部说明）。
  * 0.8.0：第五个模块 prompts-files（提示词），不依赖任何其他功能模块。
  * 0.9.0：第六个模块 mcp-registry（Official MCP Registry），只读现有服务器名去重，排在 prompts-files 之后。
+ * 预设为第七个模块 presets-manage，通过三类适配器读写其他功能（ADR-0011）。
  */
 import type { HubContext } from "../contract/host.ts";
 import type { HubModule, RouteTable } from "../contract/host.ts";
@@ -25,6 +26,13 @@ import { createSkillsRemoteModule } from "../../skills/remote/module.ts";
 import { createMcpRuntimeModule } from "../../mcp/runtime/module.ts";
 import { createPromptsFilesModule } from "../../prompts/files/module.ts";
 import { createMcpRegistryModule } from "../../mcp/registry/module.ts";
+import { createPresetsManageModule } from "../../presets/manage/module.ts";
+import {
+  createMcpPresetAdapter,
+  createPromptContentAdapter,
+  createPromptPresetAdapter,
+  createSkillPresetAdapter,
+} from "./preset-adapters.ts";
 import { readPromptSettings } from "./prompt-settings.ts";
 import { errorText } from "../../shared/error-text.ts";
 
@@ -171,6 +179,7 @@ export interface FeatureState {
   skillsRemote?: ReturnType<typeof createSkillsRemoteModule>;
   mcpRuntime?: ReturnType<typeof createMcpRuntimeModule>;
   promptsFiles?: ReturnType<typeof createPromptsFilesModule>;
+  presetsManage?: ReturnType<typeof createPresetsManageModule>;
   mcpRegistry?: ReturnType<typeof createMcpRegistryModule>;
   /** skills-local ← skills-remote.lockStash 是否绑定成功。 */
   lockStashBound: boolean;
@@ -301,6 +310,30 @@ export function createFeatureModuleEntries(options: {
         const mod = createPromptsFilesModule(moduleCtx, { settings: () => readPromptSettings(options.hostCtx) });
         state.promptsFiles = mod;
         return mod as unknown as HubModule;
+      },
+    },
+    {
+      name: "presets-manage",
+      load: (moduleCtx) => {
+        if (forced.has("presets-manage")) {
+          throw new Error("调试开关 devOverrides.failModules 要求 presets-manage 失败（降级验证用）");
+        }
+        const config = state.mcpConfig;
+        const skills = state.skillsLocal;
+        const prompts = state.promptsFiles;
+        if (config === undefined || skills === undefined || prompts === undefined) {
+          throw new Error("依赖 mcp-config、skills-local 或 prompts-files 未加载：预设不可用");
+        }
+        const mod = createPresetsManageModule(moduleCtx, {
+          promptContent: createPromptContentAdapter(prompts.impl),
+          adapters: {
+            prompts: createPromptPresetAdapter(prompts.impl),
+            skills: createSkillPresetAdapter(skills.api),
+            mcp: createMcpPresetAdapter(config.store),
+          },
+        });
+        state.presetsManage = mod;
+        return mod;
       },
     },
     {
