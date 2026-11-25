@@ -12,9 +12,9 @@
  * GET health 的 mcpServers 与 boot.json 里，要重试就重启 DSH。
  *
  * 职责划分：
- *   - servers-store.ts：配置的读取与写操作、保存后的跟进、页面提示（可单测）；
+ *   - servers-store.ts：配置读写、面板与筛选派生、保存 / 删除 outcome、页面提示（可单测）；
  *   - health-store.ts：连接失败提示的 health 读取与补读（可单测）；
- *   - 本文件：把仓库接到界面上——抽屉的路由、确认对话框的开合、错误边界；
+ *   - 本文件：订阅并渲染仓库、转发操作；确认对话框的开合与错误边界；
  *   - list.tsx / detail.tsx / json.tsx / dialogs.tsx / intake/json-paste.tsx：视图；
  *   - json-model.ts：JSON 编辑的纯逻辑；view-model.ts：列表与展示逻辑；data.ts：接口封装；strings.ts：全部文案。
  *
@@ -45,25 +45,13 @@ import { ServerDetailBody } from "./detail.tsx";
 import { DeleteServerDialog } from "./dialogs.tsx";
 import { JsonEditor } from "./json.tsx";
 import { ServerList } from "./list.tsx";
-import { serverJsonText } from "./json-model.ts";
-import {
-  SERVER_FILTERS,
-  failedServers,
-  filterLabel,
-  serverFilterCounts,
-  viewSummaryText,
-  visibleServers,
-  type ServerFilterId,
-} from "./view-model.ts";
+import { SERVER_FILTERS, failedServers, filterLabel, viewSummaryText, type ServerFilterId } from "./view-model.ts";
 import { injectMcpStyles, styles } from "./styles.ts";
 import { t } from "./strings.ts";
 import type { ServerView } from "../contract/config.ts";
 
 /* 样式只注入一次（模块加载时；无 document 时自动跳过）。 */
 injectMcpStyles();
-
-/** 抽屉里当前显示的内容。 */
-type Panel = { kind: "detail"; name: string } | { kind: "json"; name: string; text: string };
 
 /** 「添加服务器」对话框里的两种方式（0.9.0）。切换只切 hidden，两个面板都常驻，粘贴过的 JSON 不丢。 */
 type AddMode = "paste" | "registry";
@@ -99,15 +87,12 @@ class TabErrorBoundary extends React.Component<{ children: React.ReactNode }, { 
 
 /** MCP 页只需要 TabProps.active，在重新激活时刷新被预设改写的开关。 */
 function McpTabInner(props: TabProps): React.ReactElement {
-  const [panel, setPanel] = React.useState<Panel | undefined>(undefined);
   const [addOpen, setAddOpen] = React.useState<boolean>(false);
   /** 添加服务器的两种方式：粘贴 JSON（默认）与从 Official Registry 搜索。 */
   const [addMode, setAddMode] = React.useState<AddMode>("paste");
   const [pendingDelete, setPendingDelete] = React.useState<ServerView | undefined>(undefined);
-  const [query, setQuery] = React.useState<string>("");
-  const [filter, setFilter] = React.useState<ServerFilterId>("all");
   const store = React.useMemo(() => createServersStore(serversApi), []);
-  const { config, loadError, loading, busy, deleting, notice } = useStoreState(store.state);
+  const { config, loadError, loading, busy, deleting, notice, panel, query, filter } = useStoreState(store.state);
   React.useEffect(() => void store.reload(), [store]);
   useActiveRefresh(props.active, () => store.reload());
 
@@ -136,33 +121,18 @@ function McpTabInner(props: TabProps): React.ReactElement {
   /** 手动重读一次 health：横幅可能因为别处改了配置（或服务器自己恢复）而过时，给它一个出口。 */
   const recheckFailures = (): void => healthStore.recheck();
 
-  const servers = config?.servers ?? [];
-  const names = servers.map((server) => server.serverName);
-  const visible = React.useMemo(() => visibleServers(servers, query, filter), [servers, query, filter]);
-  const counts = React.useMemo(() => serverFilterCounts(servers), [servers]);
+  const { servers, names, visible, counts, detail: detailView } = store.page();
 
   const notify = (text: string, tone?: "success"): void => store.notify(text, tone);
-  const onSaved = (server: ServerView, warnings: readonly string[]): void => {
-    setPanel({ kind: "detail", name: server.serverName });
-    store.serverSaved(server, warnings);
-  };
+  const onSaved = (server: ServerView, warnings: readonly string[]): void => store.serverSaved(server, warnings);
   const confirmDelete = (): void => {
     const server = pendingDelete;
     if (server === undefined) return;
     void store.remove(server.serverName).then((removed) => {
       if (!removed) return;
       setPendingDelete(undefined);
-      setPanel((current) => (current !== undefined && current.name === server.serverName ? undefined : current));
     });
   };
-
-  const openJson = (view: ServerView): void =>
-    setPanel({ kind: "json", name: view.serverName, text: serverJsonText(view) });
-
-  const detailView =
-    panel !== undefined && panel.kind === "detail"
-      ? servers.find((server) => server.serverName === panel.name)
-      : undefined;
 
   /** 列表区：加载中骨架屏 / 读取失败横幅 / 空状态 / 真的列表。 */
   const body = ((): React.ReactElement => {
@@ -202,7 +172,7 @@ function McpTabInner(props: TabProps): React.ReactElement {
         servers={visible}
         busy={busy}
         onToggle={(view: ServerView, disabled: boolean) => void store.toggle(view, disabled)}
-        onOpen={(view: ServerView) => setPanel({ kind: "detail", name: view.serverName })}
+        onOpen={store.openDetail}
         onReorder={(from: number, to: number) => void store.move(from, to)}
       />
     );
@@ -214,10 +184,10 @@ function McpTabInner(props: TabProps): React.ReactElement {
     <section className={styles.root} data-testid="capability-hub-tab-panel-mcp" data-dsh-part="mcp-tab">
       <Toolbar
         testId="mcp-toolbar"
-        search={{ value: query, onChange: setQuery, placeholder: t("mcp.search"), testId: "mcp-search" }}
+        search={{ value: query, onChange: store.setQuery, placeholder: t("mcp.search"), testId: "mcp-search" }}
         filters={{
           value: filter,
-          onChange: (id: string) => setFilter(id as ServerFilterId),
+          onChange: (id: string) => store.setFilter(id as ServerFilterId),
           label: t("mcp.filter.label"),
           items: SERVER_FILTERS.map((id) => ({ id, label: filterLabel(id), count: counts[id] })),
         }}
@@ -251,7 +221,7 @@ function McpTabInner(props: TabProps): React.ReactElement {
         // 抽屉头部的等宽副标题只放一行：命令可能很长，全文在「概览」里（UI-DESIGN §1「安静」）。
         {...(detailView === undefined ? {} : { subtitle: drawerSubtitle(viewSummaryText(detailView)) })}
         testId="mcp-drawer"
-        onClose={() => setPanel(undefined)}
+        onClose={store.closePanel}
         {...(detailView === undefined
           ? {}
           : {
@@ -281,7 +251,7 @@ function McpTabInner(props: TabProps): React.ReactElement {
                     size="sm"
                     data-testid="mcp-detail-json"
                     title={t("mcp.detail.jsonTitle", { name: detailView.serverName })}
-                    onClick={() => openJson(detailView)}
+                    onClick={() => store.openJson(detailView)}
                   >
                     {t("mcp.jsonMode")}
                   </Button>
@@ -301,7 +271,7 @@ function McpTabInner(props: TabProps): React.ReactElement {
             originalName={panel.name}
             initialText={panel.text}
             onSaved={onSaved}
-            onCancel={() => setPanel({ kind: "detail", name: panel.name })}
+            onCancel={() => store.showDetail(panel.name)}
           />
         ) : null}
       </Drawer>

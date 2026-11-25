@@ -145,3 +145,44 @@ test("提示淡出：只清掉还是这一条的提示", () => {
   store.dismiss(store.state.get().notice!.seq);
   assert.equal(store.state.get().notice, undefined);
 });
+
+test("面板流程：JSON 草稿由 store 生成，保存后进入对应详情", async () => {
+  const { store } = setup();
+  await store.reload();
+  const first = store.page().servers[0]!;
+  store.openJson(first);
+  const panel = store.state.get().panel;
+  assert.equal(panel?.kind, "json");
+  assert.match(panel?.kind === "json" ? panel.text : "", /"serverName": "a"/);
+  store.showDetail("a");
+  store.serverSaved(first, []);
+  assert.deepEqual(store.state.get().panel, { kind: "detail", name: "a" });
+  assert.equal(store.page().detail?.serverName, "a");
+  store.closePanel();
+  assert.equal(store.state.get().panel, undefined);
+});
+
+test("筛选派生：搜索与分段只改视图，计数仍看完整配置", async () => {
+  const { store } = setup();
+  await store.reload();
+  await store.toggle(store.page().servers[0]!, true);
+  store.setFilter("disabled");
+  assert.deepEqual(
+    store.page().visible.map((server) => server.serverName),
+    ["a"],
+  );
+  store.setQuery("不存在");
+  assert.deepEqual(store.page().visible, []);
+  assert.deepEqual(store.page().counts, { all: 2, enabled: 1, disabled: 1 });
+});
+
+test("删除 outcome：成功关闭对应面板，失败保留当前面板", async () => {
+  const { store } = setup();
+  await store.reload();
+  store.openDetail(store.page().servers[0]!);
+  assert.equal(await store.remove("a"), true);
+  assert.equal(store.state.get().panel, undefined);
+  store.openDetail(store.page().servers[0]!);
+  assert.equal(await store.remove("broken"), false);
+  assert.deepEqual(store.state.get().panel, { kind: "detail", name: "b" });
+});

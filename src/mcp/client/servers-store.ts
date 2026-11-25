@@ -1,7 +1,7 @@
 /**
- * MCP 页的服务器列表仓库（ADR-0005）：配置的读取与写操作、保存后的跟进、页面提示。
+ * MCP 页的服务器流程仓库（ADR-0005）：配置读写、面板与筛选派生、保存 / 删除 outcome、页面提示。
  *
- * 规则都在这里（组件只管抽屉、对话框的开合与渲染）：
+ * 规则都在这里（组件只管添加 / 删除确认的开合与渲染）：
  *   - 启停：在途的服务器开关置灰；成功后只替换那一行；
  *   - 排序：拖动后整表换成宿主返回的新顺序；
  *   - 删除：有在途标记，完成后给一句提示；
@@ -16,11 +16,11 @@
  */
 
 import { createStore, type Store } from "../../kit/store.ts";
-import { reorderNames } from "./view-model.ts";
+import { reorderNames, serverFilterCounts, visibleServers, type ServerFilterId } from "./view-model.ts";
 import { t } from "./strings.ts";
 import { errorText } from "../../shared/error-text.ts";
 import type { ConfigPayload, ServerScope, ServerView } from "../contract/config.ts";
-import { serverJsonValues } from "./json-model.ts";
+import { serverJsonText, serverJsonValues } from "./json-model.ts";
 
 export interface ServersAdapter {
   load(): Promise<ConfigPayload>;
@@ -38,8 +38,21 @@ export interface Notice {
   tone?: "success";
 }
 
+export type McpPanel = { kind: "detail"; name: string } | { kind: "json"; name: string; text: string };
+
+export interface ServersPageView {
+  servers: ServerView[];
+  names: string[];
+  visible: ServerView[];
+  counts: Record<ServerFilterId, number>;
+  detail?: ServerView;
+}
+
 export interface ServersState {
   config?: ConfigPayload;
+  panel?: McpPanel;
+  query: string;
+  filter: ServerFilterId;
   loadError?: string;
   loading: boolean;
   /** 启停在途的服务器名 */
@@ -50,6 +63,14 @@ export interface ServersState {
 
 export interface ServersStore {
   readonly state: Store<ServersState>;
+  /** 当前配置 + 面板与筛选的派生视图 */
+  page(): ServersPageView;
+  openDetail(view: ServerView): void;
+  showDetail(name: string): void;
+  openJson(view: ServerView): void;
+  closePanel(): void;
+  setQuery(query: string): void;
+  setFilter(filter: ServerFilterId): void;
   /** 重读配置 */
   reload(): Promise<void>;
   toggle(view: ServerView, disabled: boolean): Promise<void>;
@@ -77,7 +98,13 @@ function withName(names: ReadonlySet<string>, name: string, on: boolean): Readon
 }
 
 export function createServersStore(adapter: ServersAdapter): ServersStore {
-  const state = createStore<ServersState>({ loading: true, busy: new Set(), deleting: false });
+  const state = createStore<ServersState>({
+    loading: true,
+    busy: new Set(),
+    deleting: false,
+    query: "",
+    filter: "all",
+  });
   let seq = 0;
 
   const notify = (text: string, tone?: "success"): void => {
@@ -99,8 +126,28 @@ export function createServersStore(adapter: ServersAdapter): ServersStore {
     }
   };
 
+  const page = (): ServersPageView => {
+    const current = state.get();
+    const servers = current.config?.servers ?? [];
+    const panel = current.panel;
+    return {
+      servers,
+      names: servers.map((server) => server.serverName),
+      visible: visibleServers(servers, current.query, current.filter),
+      counts: serverFilterCounts(servers),
+      ...(panel?.kind === "detail" ? { detail: servers.find((server) => server.serverName === panel.name) } : {}),
+    };
+  };
+
   return {
     state,
+    page,
+    openDetail: (view) => state.patch({ panel: { kind: "detail", name: view.serverName } }),
+    showDetail: (name) => state.patch({ panel: { kind: "detail", name } }),
+    openJson: (view) => state.patch({ panel: { kind: "json", name: view.serverName, text: serverJsonText(view) } }),
+    closePanel: () => state.patch({ panel: undefined }),
+    setQuery: (query) => state.patch({ query }),
+    setFilter: (filter) => state.patch({ filter }),
     reload,
     async toggle(view, disabled) {
       const name = view.serverName;
@@ -151,6 +198,7 @@ export function createServersStore(adapter: ServersAdapter): ServersStore {
       state.patch({ deleting: true });
       try {
         await adapter.remove(name);
+        if (state.get().panel?.name === name) state.patch({ panel: undefined });
         void reload();
         notify(t("mcp.delete.done", { name }), "success");
         return true;
@@ -162,6 +210,7 @@ export function createServersStore(adapter: ServersAdapter): ServersStore {
       }
     },
     serverSaved(server, warnings) {
+      state.patch({ panel: { kind: "detail", name: server.serverName } });
       void reload();
       if (warnings.length > 0) notify(warnings.join("；"));
       else notify(t("mcp.toast.saved", { name: server.serverName }), "success");

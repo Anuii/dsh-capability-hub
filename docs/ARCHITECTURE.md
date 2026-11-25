@@ -75,7 +75,7 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 | 仓库列表、发现、补扫规则                         | 宿主 `skills/remote/repo-catalog.ts`；界面流程 `skills/client/remote/repo-view-store.ts`                                                                                     |
 | MCP 服务器能填哪些字段、怎么校验、哪些字段已废弃 | `mcp/rules/server.ts`（宿主与界面的 JSON 编辑共用）；旧配置里的废弃字段读到即丢在 `mcp/config/schema.ts`                                                                     |
 | MCP 服务器挂在哪、什么时候挂、怎么判断连上没有   | `mcp/runtime/runtime.ts`；agent 事件在 `platform/host/agent-hook.ts`                                                                                                         |
-| MCP 页的启停、排序、删除、保存后的提示           | `mcp/client/servers-store.ts`；JSON 编辑在 `json.tsx` 与 `json-model.ts`，粘贴添加在 `intake/`                                                                               |
+| MCP 页的面板、筛选、启停、删除与保存收尾         | `mcp/client/servers-store.ts`；JSON 编辑在 `json.tsx` 与 `json-model.ts`，粘贴添加在 `intake/`                                                                               |
 | MCP Registry 的搜索、详情与「一键生成配置」      | 宿主 `mcp/registry/module.ts`（两条只读路由、45 秒超时、夹具开关）；接入方式优先级与建议名在 `mcp/rules/registry-map.ts`                                                     |
 | 技能「来源」的手动登记                           | `skills/client/remote/source-flow.ts`                                                                                                                                        |
 | 检查更新怎么判断「有没有更新」                   | `skills/remote/updates.ts`（比目录指纹）+ `skills/remote/skilltree.ts`（trees + raw，回退 tar.gz）+ `skills/remote/fingerprints.ts`                                          |
