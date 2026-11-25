@@ -101,11 +101,15 @@ test("抽屉副标题与「位置」都用缩写后的路径，完整路径走 t
 test("添加技能 = 仓库视图的版式：地址输入占满、分支固定 140px、汇总按仓库分组分批渲染、宽抽屉", () => {
   // 行为（默认折叠仓库列表、首次自动扫描、跨仓库安装……）在 repo-view-store.test.ts 里通过仓库的接口测。
   const install = fs.readFileSync(path.join(skillsDir, "remote", "install-view.tsx"), "utf8");
+  const store = fs.readFileSync(path.join(skillsDir, "remote", "repo-view-store.ts"), "utf8");
   assert.ok(install.includes("styles.repoGrow"));
   assert.ok(install.includes("styles.refGrow"));
   assert.ok(SKILLS_CSS.includes(".chsk_refGrow{display:flex;flex:0 0 140px"), "分支输入框固定 140px");
-  assert.ok(install.includes("sliceVisible(group.skills, groupLimit(s, group.repo))"), "上千行分批渲染（每组 200 行）");
-  assert.ok(/groupDiscovered\(\s*all,\s*filtered/.test(install), "汇总按仓库分组");
-  assert.ok(install.includes("inputIntent(entry)"), "仓库地址与搜索合成一个输入框");
+  assert.ok(
+    store.includes("sliceVisible(group.skills, groupLimit(state, group.repo))"),
+    "上千行分批渲染（每组 200 行）",
+  );
+  assert.ok(/groupDiscovered\(\s*all,\s*filtered/.test(store), "汇总按仓库分组");
+  assert.ok(store.includes("inputIntent(state.entry)"), "仓库地址与搜索合成一个输入框");
   assert.ok(install.includes("width={860}"), "宽抽屉");
 });

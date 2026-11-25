@@ -10,7 +10,7 @@
  *      显示上次扫描时间，点「刷新」才联网；第一次没有缓存时自动扫一次；每组分批渲染 200 行。
  *   4. 底部（有勾选时才出现）：安装位置 + 安装；跨仓库的勾选按仓库分组依次安装。
  *
- * 状态与流程在 repo-view-store.ts（可单测），筛选 / 分组等纯逻辑在 discovery-model.ts；本文件只渲染。
+ * 状态、统一派生与安装收尾在 repo-view-store.ts（可单测）；本文件只渲染、转发操作。
  */
 
 import * as React from "react";
@@ -30,28 +30,11 @@ import {
 } from "../../../kit/index.ts";
 import { repoViewApi } from "./data.ts";
 import { reloadSources } from "./cache.ts";
-import { installResultText, installTargetOptions } from "./model.ts";
-import {
-  DISCOVERY_PAGE,
-  INSTALLED_FILTERS,
-  discoveredKey,
-  filterDiscovered,
-  groupDiscovered,
-  inputIntent,
-  installedCounts,
-  relativeTime,
-  repoConfigText,
-  repoDefaultExpanded,
-  repoFoldKey,
-  repoScanText,
-  sliceVisible,
-  type InstalledFilter,
-} from "./discovery-model.ts";
-import { createRepoViewStore, filterScope, groupLimit, type Picked } from "./repo-view-store.ts";
-import { provenanceNote } from "./provenance.ts";
+import { installResultText } from "./model.ts";
+import { DISCOVERY_PAGE, INSTALLED_FILTERS, discoveredKey, type InstalledFilter } from "./discovery-model.ts";
+import { createRepoViewStore, type Picked, type RepoRowView } from "./repo-view-store.ts";
 import { styles } from "../styles.ts";
 import { t } from "../strings.ts";
-import type { DiscoveryRepoView } from "../../contract/remote.ts";
 
 export interface AddSkillDrawerProps {
   open: boolean;
@@ -73,10 +56,20 @@ function installedFilterLabel(id: InstalledFilter): string {
 /** 「添加技能」抽屉（仓库视图）：状态与流程在 repo-view-store.ts，这里只渲染。 */
 export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
   const { workspace } = props;
-  const store = React.useMemo(() => createRepoViewStore(repoViewApi), []);
+  const onInstalledRef = React.useRef(props.onInstalled);
+  onInstalledRef.current = props.onInstalled;
+  const store = React.useMemo(
+    () =>
+      createRepoViewStore(repoViewApi, {
+        onInstalled(workspace) {
+          onInstalledRef.current?.();
+          void reloadSources(workspace);
+        },
+      }),
+    [],
+  );
   const s = useStoreState(store.state);
   const {
-    roots,
     entry,
     ref: refInput,
     browsing,
@@ -85,7 +78,6 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
     browseFieldErrors: browseErrors,
     searching,
     searchResults,
-    searchProvenance,
     searchError,
     searchOpen,
     discovery,
@@ -106,8 +98,10 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
     installError,
     installSummary,
   } = s;
+  const page = store.view();
+  const { targetOptions, repos, listedRepos, repoRows, intent, searchNote, filterKey } = page;
   /** 仓库分组的折叠（大仓库默认折叠；筛选中先全部展开，见 kit/fold.ts）。 */
-  const repoFold = useFold(filterScope(s));
+  const repoFold = useFold(filterKey);
   /** 浏览结果 / 安装反馈出现时滚到这里，让用户看见下面的内容变了。 */
   const focusRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
@@ -120,18 +114,6 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
     if (props.open) void store.open(workspace);
   }, [store, workspace, props.open]);
 
-  const targetOptions = installTargetOptions(roots, workspace);
-  const repos = discovery?.repos ?? [];
-  const inList = (repo: string): boolean => repos.some((record) => sameRepo(record.repo, repo));
-
-  const doInstall = async (): Promise<void> => {
-    const ok = await store.install();
-    if (ok > 0) {
-      props.onInstalled?.();
-      void reloadSources(workspace);
-    }
-  };
-
   /* ---------------- 渲染 ---------------- */
 
   const fieldErrorsNode =
@@ -143,9 +125,6 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
           </p>
         ));
 
-  const intent = inputIntent(entry);
-  // D-B19：结果是怎么来的（缓存 / 镜像）只占一行小字；直连不显示。
-  const searchNote = provenanceNote(searchProvenance);
   const browseEntry = (): void => void store.browseEntry();
   const topRow = (
     <div className={styles.form} data-testid="skills-repo-input">
@@ -265,7 +244,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
                           : " · " + t("skills.remote.search.installs", { count: item.installs }))
                       }
                       badges={
-                        inList(item.repo)
+                        listedRepos.has(item.repo.toLowerCase())
                           ? [
                               <Badge key="in" tone="neutral">
                                 {t("skills.repoView.inList")}
@@ -279,7 +258,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
                           testId: "skills-remote-search-browse-" + String(index),
                           onClick: () => void store.browse(item.repo, undefined, item.skillPath),
                         },
-                        ...(inList(item.repo)
+                        ...(listedRepos.has(item.repo.toLowerCase())
                           ? []
                           : [
                               {
@@ -300,13 +279,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
     </div>
   );
 
-  const repoRow = (record: DiscoveryRepoView): React.ReactNode[] => {
-    const failed = record.error !== undefined;
-    const subtitle =
-      repoConfigText(record) +
-      " · " +
-      (failed ? repoScanText(record) + "：" + record.error : repoScanText(record)) +
-      (record.stale === true ? " · " + t("skills.repoView.stale") : "");
+  const repoRow = ({ record, subtitle, failed }: RepoRowView): React.ReactNode[] => {
     const nodes: React.ReactNode[] = [
       <ListRow
         key={record.repo}
@@ -392,7 +365,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
           onToggle={store.toggleReposOpen}
           testId="skills-repo-group"
         >
-          {repos.flatMap(repoRow)}
+          {repoRows.flatMap(repoRow)}
         </ListGroup>
       </ListSurface>
       {repoNote === undefined ? null : (
@@ -502,17 +475,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
 
   const discoveryBlock = ((): React.ReactNode => {
     if (browse !== undefined) return null;
-    const all = discovery?.skills ?? [];
-    const counts = installedCounts(all, dq, repoFilter);
-    const filter = { query: dq, installed: installedFilter, repo: repoFilter };
-    const filtered = filterDiscovered(all, filter);
-    // 按仓库分组（0.3.4）：大仓库默认折叠，筛选中先全部展开；每组分批渲染 200 行。
-    const filterKey = filterScope(s);
-    const groups = groupDiscovered(
-      all,
-      filtered,
-      repos.map((record) => record.repo),
-    );
+    const { all, filtered, counts, groups, lastScan } = page;
     const toolbar = (
       <Toolbar
         testId="skills-discovery-toolbar"
@@ -554,9 +517,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
               data-testid="skills-discovery-last-scan"
               title={discovery?.lastScannedAt ?? ""}
             >
-              {scanning
-                ? t("skills.repoView.refreshing")
-                : t("skills.repoView.lastScan", { time: relativeTime(discovery?.lastScannedAt, Date.now()) })}
+              {scanning ? t("skills.repoView.refreshing") : t("skills.repoView.lastScan", { time: lastScan })}
             </span>
             <Button
               size="sm"
@@ -597,10 +558,9 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
       body = (
         <ListSurface testId="skills-discovery-list">
           {groups.map((group) => {
-            const open = repoFold.expanded(repoFoldKey(group), repoDefaultExpanded(group));
-            const { visible, rest } = sliceVisible(group.skills, groupLimit(s, group.repo));
-            const record = repos.find((item) => sameRepo(item.repo, group.repo));
-            const ref = record?.resolvedRef ?? record?.ref;
+            const open = repoFold.expanded(group.foldKey, group.defaultExpanded);
+            const { visible, rest } = group;
+            const ref = group.ref;
             return (
               <div key={group.repo} className={styles.groupStack} data-testid={"skills-discovery-repo-" + group.repo}>
                 <ListGroup
@@ -608,7 +568,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
                   {...(ref === undefined ? {} : { meta: "@" + ref })}
                   count={t("skills.root.count", { count: filterKey === "" ? group.total : group.skills.length })}
                   expanded={open}
-                  onToggle={() => repoFold.toggle(repoFoldKey(group), repoDefaultExpanded(group))}
+                  onToggle={() => repoFold.toggle(group.foldKey, group.defaultExpanded)}
                   testId={"skills-discovery-group-" + group.repo}
                 >
                   {visible.map((skill) => skillRow(skill, false))}
@@ -671,7 +631,7 @@ export function AddSkillDrawer(props: AddSkillDrawerProps): React.ReactElement {
           variant="primary"
           disabled={installing || selected.size === 0}
           data-testid="skills-install-submit"
-          onClick={() => void doInstall()}
+          onClick={() => void store.install()}
         >
           {installing ? t("skills.install.running") : t("skills.install.submit")}
         </Button>

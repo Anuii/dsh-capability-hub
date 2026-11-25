@@ -10,7 +10,7 @@ import {
   type RepoViewAdapter,
 } from "../../../src/skills/client/remote/repo-view-store.ts";
 import { DISCOVERY_PAGE } from "../../../src/skills/client/remote/discovery-model.ts";
-import type { BrowseResult, DiscoveryView } from "../../../src/skills/contract/remote.ts";
+import type { BrowseResult, DiscoveryView, InstallItemResult } from "../../../src/skills/contract/remote.ts";
 
 const view = (cached: boolean, repos: string[] = ["a/one"]): DiscoveryView => ({
   cached,
@@ -223,7 +223,13 @@ test("安装：跨仓库按仓库分组依次装；失败的仓库记原因；�
       return input.skillPaths.map((skillPath) => ({ skillPath, ok: true }));
     },
   });
-  const store = createRepoViewStore(adapter);
+  const installedWorkspaces: Array<string | undefined> = [];
+  const store = createRepoViewStore(adapter, {
+    onInstalled(workspace) {
+      installedWorkspaces.push(workspace);
+    },
+  });
+  await store.open("D:\\work");
   await store.browse("a/one");
   store.toggle({ repo: "a/one", ref: "main", skillPath: "x/SKILL.md" }, true);
   store.toggle({ repo: "a/one", ref: "main", skillPath: "z/SKILL.md" }, true);
@@ -231,6 +237,7 @@ test("安装：跨仓库按仓库分组依次装；失败的仓库记原因；�
   store.setTarget("user-dsh");
   const ok = await store.install();
   assert.equal(ok, 2);
+  assert.deepEqual(installedWorkspaces, ["D:\\work"], "一次安装动作只回调一次，并用发起时工作区");
   const state = store.state.get();
   assert.equal(state.selected.size, 0);
   assert.equal(state.installError, "c/bad：下载失败");
@@ -244,4 +251,128 @@ test("安装：跨仓库按仓库分组依次装；失败的仓库记原因；�
   assert.equal(adapter.calls.filter((call) => call.startsWith("browse:a/one")).length, 2, "刷新正在浏览的仓库");
   assert.notEqual(store.state.get().results, undefined, "刷新浏览时不清掉逐个结果");
   assert.equal(await store.install(), 0, "没有勾选时什么也不做");
+  assert.equal(installedWorkspaces.length, 1, "零成功不再回调");
+});
+
+test("统一派生视图：目标、筛选、分组、折叠与分页都由 store 组合", async () => {
+  const populated: DiscoveryView = {
+    cached: true,
+    lastScannedAt: "2026-01-02T03:00:00.000Z",
+    repos: [
+      {
+        repo: "a/one",
+        preset: false,
+        ref: "main",
+        resolvedRef: "main",
+        scannedAt: "2026-01-02T03:00:00.000Z",
+        skillCount: 2,
+      },
+    ],
+    skills: [
+      { repo: "a/one", skillPath: "x/SKILL.md", dirName: "x", name: "X" },
+      { repo: "a/one", skillPath: "y/SKILL.md", dirName: "y", installedId: "user-agents:y" },
+    ],
+  };
+  const store = createRepoViewStore(fake({ discovery: async () => populated }));
+  await store.open("D:\\work");
+  store.setEntry("a/one");
+  const page = store.view(Date.parse("2026-01-02T03:04:05.000Z"));
+  assert.equal(page.targetOptions.length, 4);
+  assert.equal(page.intent, "repo");
+  assert.equal(page.listedRepos.has("a/one"), true);
+  assert.deepEqual(page.counts, { all: 2, not: 1, yes: 1 });
+  assert.match(page.repoRows[0]?.subtitle ?? "", /main/);
+  assert.match(page.lastScan, /分钟/);
+  assert.equal(page.groups[0]?.foldKey, "a/one");
+  assert.equal(page.groups[0]?.defaultExpanded, true);
+  assert.equal(page.groups[0]?.ref, "main");
+  assert.equal(page.groups[0]?.visible.length, 2);
+  store.setFilter({ installed: "not" });
+  const filtered = store.view();
+  assert.deepEqual(
+    filtered.filtered.map((skill) => skill.dirName),
+    ["x"],
+  );
+  assert.deepEqual(
+    filtered.groups[0]?.visible.map((skill) => skill.dirName),
+    ["x"],
+  );
+  assert.deepEqual(filtered.counts, { all: 2, not: 1, yes: 1 });
+});
+
+test("会话保护：旧浏览回应被丢弃，新 open 复位在途标记", async () => {
+  let release: (value: BrowseResult) => void = () => undefined;
+  const adapter = fake({
+    discovery: async (workspace) => view(true, [workspace + "/repo"]),
+    browse: () => new Promise<BrowseResult>((resolve) => (release = resolve)),
+  });
+  const store = createRepoViewStore(adapter);
+  await store.open("old");
+  const pending = store.browse("old/repo");
+  assert.equal(store.state.get().browsing, true);
+  await store.open("new");
+  assert.equal(store.state.get().browsing, false);
+  release(BROWSED);
+  await pending;
+  assert.equal(store.state.get().browse, undefined);
+  assert.deepEqual(
+    store.state.get().discovery?.repos.map((record) => record.repo),
+    ["new/repo"],
+  );
+});
+
+test("会话保护：旧仓库编辑回应被丢弃", async () => {
+  let release: (value: DiscoveryView) => void = () => undefined;
+  const adapter = fake({
+    discovery: async (workspace) => view(true, [workspace + "/repo"]),
+    updateRepo: () => new Promise<DiscoveryView>((resolve) => (release = resolve)),
+  });
+  const store = createRepoViewStore(adapter);
+  await store.open("old");
+  store.startEdit({ repo: "old/repo", preset: false });
+  const pending = store.saveEdit();
+  await store.open("new");
+  release(view(true, ["old/repo"]));
+  await pending;
+  assert.equal(store.state.get().repoBusy, false);
+  assert.deepEqual(
+    store.state.get().discovery?.repos.map((record) => record.repo),
+    ["new/repo"],
+  );
+});
+
+test("会话保护：旧安装仍回调原 workspace，但不覆盖新会话状态", async () => {
+  let release: (value: InstallItemResult[]) => void = () => undefined;
+  const effects: string[] = [];
+  const adapter = fake({
+    discovery: async (workspace) => view(true, [workspace + "/repo"]),
+    install: () => new Promise<InstallItemResult[]>((resolve) => (release = resolve)),
+  });
+  const store = createRepoViewStore(adapter, { onInstalled: (workspace) => effects.push(workspace ?? "<none>") });
+  await store.open("old");
+  store.toggle({ repo: "old/repo", skillPath: "x/SKILL.md" }, true);
+  const pending = store.install();
+  await store.open("new");
+  release([{ skillPath: "x/SKILL.md", ok: true }]);
+  assert.equal(await pending, 1);
+  assert.deepEqual(effects, ["old"]);
+  assert.equal(store.state.get().installing, false);
+  assert.equal(store.state.get().results, undefined);
+  assert.equal(store.state.get().installSummary, undefined);
+  assert.deepEqual(
+    store.state.get().discovery?.repos.map((record) => record.repo),
+    ["new/repo"],
+  );
+});
+
+test("安装零成功：保留逐项结果但不调用 effects", async () => {
+  let calls = 0;
+  const store = createRepoViewStore(
+    fake({ install: async (input) => input.skillPaths.map((skillPath) => ({ skillPath, ok: false })) }),
+    { onInstalled: () => (calls += 1) },
+  );
+  store.toggle({ repo: "a/one", skillPath: "x/SKILL.md" }, true);
+  assert.equal(await store.install(), 0);
+  assert.equal(calls, 0);
+  assert.equal(store.state.get().results?.length, 1);
 });

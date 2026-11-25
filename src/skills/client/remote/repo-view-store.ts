@@ -4,6 +4,7 @@
  * 一个仓库持有整个视图的状态：输入框（浏览 / 加入 / 搜索）、临时浏览的结果、仓库列表的编辑、
  * 汇总发现与它的筛选、勾选与安装。动作完成后自己更新快照；组件（install-view.tsx）只渲染、转发操作。
  *
+ * 统一派生视图也经 view() 提供；安装 effects 与工作区代次规则同样在这里验收。
  * 数据访问经 RepoViewAdapter：正式运行是 data.ts 的 HTTP 封装（repoViewApi），单测是内存 fake。
  * 本文件不 import React、不发请求，node:test 直接测。
  */
@@ -13,6 +14,7 @@ import type { FieldError } from "../../../platform/contract/host.ts";
 import type { RootInfo } from "../../contract/local.ts";
 import type {
   BrowseResult,
+  DiscoveredSkill,
   DiscoveryRepoView,
   DiscoveryView,
   InstallItemResult,
@@ -27,13 +29,25 @@ import {
   DISCOVERY_PAGE,
   discoveredKey,
   discoveryFilterKey,
+  filterDiscovered,
+  groupDiscovered,
+  inputIntent,
   installPlan,
+  installedCounts,
   normalizeRepoInput,
+  relativeTime,
+  repoConfigText,
+  repoDefaultExpanded,
+  repoFoldKey,
   repoScanText,
   shouldAutoScan,
+  sliceVisible,
+  type DiscoveryGroup,
+  type InputIntent,
   type InstalledFilter,
 } from "./discovery-model.ts";
-import { installSummaryText } from "./model.ts";
+import { installSummaryText, installTargetOptions, type InstallTargetOption } from "./model.ts";
+import { provenanceNote } from "./provenance.ts";
 import { errorText } from "../../../shared/error-text.ts";
 import { fieldErrorsOf } from "../../../platform/client/api.ts";
 
@@ -58,6 +72,11 @@ export interface RepoViewAdapter {
     input: { repo: string; ref?: string; skillPaths: readonly string[]; target: InstallTarget },
     workspace: string | undefined,
   ): Promise<InstallItemResult[]>;
+}
+
+export interface RepoViewEffects {
+  /** 一次安装动作至少有一项成功后调用；workspace 始终是发起安装时的那一份。 */
+  onInstalled(workspace: string | undefined): void;
 }
 
 /** 勾选的一个技能。 */
@@ -141,8 +160,38 @@ export function initialRepoViewState(): RepoViewState {
   };
 }
 
+export interface RepoRowView {
+  record: DiscoveryRepoView;
+  subtitle: string;
+  failed: boolean;
+}
+
+export interface DiscoveryGroupView extends DiscoveryGroup {
+  visible: DiscoveredSkill[];
+  rest: number;
+  foldKey: string;
+  defaultExpanded: boolean;
+  ref?: string;
+}
+
+export interface RepoViewModel {
+  targetOptions: InstallTargetOption[];
+  repos: DiscoveryRepoView[];
+  listedRepos: ReadonlySet<string>;
+  repoRows: RepoRowView[];
+  intent: InputIntent;
+  searchNote?: string;
+  all: DiscoveredSkill[];
+  filtered: DiscoveredSkill[];
+  counts: Record<InstalledFilter, number>;
+  filterKey: string;
+  groups: DiscoveryGroupView[];
+  lastScan: string;
+}
+
 export interface RepoViewStore {
   readonly state: Store<RepoViewState>;
+  view(now?: number): RepoViewModel;
   /** 抽屉打开：读安装位置与发现缓存；从没扫过就自动扫一次（之后只有「刷新」才联网）。 */
   open(workspace: string | undefined): Promise<void>;
   setEntry(text: string): void;
@@ -188,7 +237,64 @@ export function groupLimit(state: RepoViewState, repo: string): number {
   return byRepo?.get(repo.toLowerCase()) ?? DISCOVERY_PAGE;
 }
 
-export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
+function repoRowView(record: DiscoveryRepoView): RepoRowView {
+  const failed = record.error !== undefined;
+  const scan = failed ? repoScanText(record) + "：" + record.error : repoScanText(record);
+  return {
+    record,
+    failed,
+    subtitle: repoConfigText(record) + " · " + scan + (record.stale === true ? " · " + t("skills.repoView.stale") : ""),
+  };
+}
+
+function discoveryGroupView(
+  state: RepoViewState,
+  repos: readonly DiscoveryRepoView[],
+  group: DiscoveryGroup,
+): DiscoveryGroupView {
+  const { visible, rest } = sliceVisible(group.skills, groupLimit(state, group.repo));
+  const record = repos.find((item) => sameRepo(item.repo, group.repo));
+  const ref = record?.resolvedRef ?? record?.ref;
+  return {
+    ...group,
+    visible,
+    rest,
+    foldKey: repoFoldKey(group),
+    defaultExpanded: repoDefaultExpanded(group),
+    ...(ref === undefined ? {} : { ref }),
+  };
+}
+
+function createRepoViewModel(state: RepoViewState, workspace: string | undefined, now: number): RepoViewModel {
+  const repos = state.discovery?.repos ?? [];
+  const all = state.discovery?.skills ?? [];
+  const filter = { query: state.query, installed: state.installed, repo: state.repoFilter };
+  const filtered = filterDiscovered(all, filter);
+  const searchNote = provenanceNote(state.searchProvenance);
+  return {
+    targetOptions: installTargetOptions(state.roots, workspace),
+    repos,
+    listedRepos: new Set(repos.map((record) => record.repo.toLowerCase())),
+    repoRows: repos.map(repoRowView),
+    intent: inputIntent(state.entry),
+    ...(searchNote === undefined ? {} : { searchNote }),
+    all,
+    filtered,
+    counts: installedCounts(all, state.query, state.repoFilter),
+    filterKey: filterScope(state),
+    groups: groupDiscovered(
+      all,
+      filtered,
+      repos.map((record) => record.repo),
+    ).map((group) => discoveryGroupView(state, repos, group)),
+    lastScan: relativeTime(state.discovery?.lastScannedAt, now),
+  };
+}
+
+export function createRepoViewStore(
+  adapter: RepoViewAdapter,
+  effects: RepoViewEffects = { onInstalled: () => undefined },
+): RepoViewStore {
   const state = createStore<RepoViewState>(initialRepoViewState());
   let workspace: string | undefined;
   /** open() 每调一次加一；旧一轮的回应到了就丢掉（例如切换了工作区） */
@@ -208,6 +314,7 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
   };
 
   const browse = async (repo: string, ref?: string, preselect?: string, keepResults = false): Promise<void> => {
+    const round = generation;
     patch({
       browsing: true,
       browseError: undefined,
@@ -216,6 +323,7 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
     });
     try {
       const result = await adapter.browse(repo, ref, workspace);
+      if (round !== generation) return;
       const wanted = preselect === undefined ? undefined : result.skills.find((skill) => skill.skillPath === preselect);
       patch({
         browse: result,
@@ -234,6 +342,7 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
           : {}),
       });
     } catch (failure) {
+      if (round !== generation) return;
       patch({
         browse: undefined,
         browseFieldErrors: fieldErrorsOf(failure),
@@ -245,13 +354,15 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
 
   /** 仓库列表的增改删：宿主已补扫，直接换上新的发现视图。 */
   const changeRepos = async (run: () => Promise<DiscoveryView>, after?: (discovery: DiscoveryView) => void) => {
+    const round = generation;
     patch({ repoBusy: true, repoError: undefined });
     try {
       const discovery = await run();
+      if (round !== generation) return;
       patch({ discovery, repoBusy: false });
       after?.(discovery);
     } catch (failure) {
-      patch({ repoError: errorText(failure), repoBusy: false });
+      if (round === generation) patch({ repoError: errorText(failure), repoBusy: false });
     }
   };
 
@@ -260,10 +371,12 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
 
   return {
     state,
+    view: (now = Date.now()) => createRepoViewModel(get(), workspace, now),
     async open(next) {
       workspace = next;
       generation += 1;
       const round = generation;
+      patch({ browsing: false, scanning: false, repoBusy: false, installing: false });
       void adapter.roots(next).then(
         (roots) => {
           if (round === generation) patch({ roots });
@@ -392,6 +505,8 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
     },
     setTarget: (target) => patch({ target }),
     async install() {
+      const round = generation;
+      const installWorkspace = workspace;
       const current = get();
       const plan = installPlan(current.selected.values());
       if (plan.length === 0) return 0;
@@ -415,18 +530,24 @@ export function createRepoViewStore(adapter: RepoViewAdapter): RepoViewStore {
         }
       }
       const ok = results.filter((item) => item.ok).length;
-      patch({
-        results,
-        installing: false,
-        focusTick: get().focusTick + 1,
-        ...(failures.length > 0 ? { installError: failures.join("；") } : {}),
-        installSummary: installSummaryText(ok, results.length - ok),
-        selected: new Map(),
-      });
+      if (round === generation) {
+        patch({
+          results,
+          installing: false,
+          focusTick: get().focusTick + 1,
+          ...(failures.length > 0 ? { installError: failures.join("；") } : {}),
+          installSummary: installSummaryText(ok, results.length - ok),
+          selected: new Map(),
+        });
+      }
+      if (ok > 0) effects.onInstalled(installWorkspace);
+      if (round !== generation) return ok;
       if (ok > 0) {
         // 「已安装」是读取时现算的：重读缓存即可，不联网
-        void adapter.discovery(workspace).then(
-          (discovery) => patch({ discovery }),
+        void adapter.discovery(installWorkspace).then(
+          (discovery) => {
+            if (round === generation) patch({ discovery });
+          },
           () => undefined,
         );
         const browsed = get().browse;
