@@ -14,7 +14,7 @@ import * as React from "react";
 import { useStoreState } from "../../../kit/index.ts";
 import type { MenuItem } from "../../../kit/index.ts";
 import { ensureSources } from "./cache.ts";
-import { applyUpdates, checkUpdates, mirrorApi } from "./data.ts";
+import { mirrorApi } from "./data.ts";
 import { createMirrorStore, mirrorMenuLabel, type MirrorStore } from "./mirror-model.ts";
 import { MirrorDialog } from "./mirror-dialog.tsx";
 
@@ -23,7 +23,6 @@ import { applySummaryText, checkSummaryText, summarizeApplies, summarizeChecks, 
 
 import { t } from "../strings.ts";
 import type { SkillSummary } from "../../contract/local.ts";
-import { errorText } from "../../../shared/error-text.ts";
 
 export interface RemoteMenuProps {
   /** 列表里的全部技能（不受搜索/筛选影响） */
@@ -53,8 +52,6 @@ export function useSkillsRemoteMenu(props: RemoteMenuProps): RemoteMenu {
   const { skills, workspace, onChanged, onOpenTrash, notify } = props;
   const state = useStoreState(remoteStore.state);
   const mirror = useStoreState(mirrorStore.state);
-  const [checking, setChecking] = React.useState<boolean>(false);
-  const [applying, setApplying] = React.useState<boolean>(false);
 
   React.useEffect(() => {
     void ensureSources(workspace);
@@ -68,59 +65,41 @@ export function useSkillsRemoteMenu(props: RemoteMenuProps): RemoteMenu {
   const ids = updatableIds(skills, state.checks);
   const updatable = React.useMemo(() => new Set(ids), [ids.join("|")]);
   const runCheckAll = (): void => {
-    setChecking(true);
-    void checkUpdates(undefined, workspace).then(
-      (payload) => {
-        remoteStore.setChecks(payload.results);
-        notify(checkSummaryText(summarizeChecks(payload.results)));
-        setChecking(false);
-      },
-      (failure: unknown) => {
-        notify(t("skills.toast.failed", { message: errorText(failure) }));
-        setChecking(false);
-      },
-    );
+    void remoteStore.check(undefined, workspace, "batch").then((outcome) => {
+      if (!outcome.ok) {
+        notify(t("skills.toast.failed", { message: outcome.error }));
+        return;
+      }
+      notify(checkSummaryText(summarizeChecks(outcome.value)));
+    });
   };
 
   const runUpdateAll = (): void => {
-    setApplying(true);
-    void applyUpdates(ids, workspace).then(
-      (payload) => {
-        notify(applySummaryText(summarizeApplies(payload.results)), "success");
-        for (const item of payload.results) {
-          remoteStore.setCheck(
-            item.ok
-              ? { skillId: item.skillId, status: "up-to-date" }
-              : {
-                  skillId: item.skillId,
-                  status: "error",
-                  ...(item.message === undefined ? {} : { message: item.message }),
-                },
-          );
-        }
-        setApplying(false);
-        onChanged?.();
-      },
-      (failure: unknown) => {
-        notify(t("skills.toast.failed", { message: errorText(failure) }));
-        setApplying(false);
-      },
-    );
+    void remoteStore.apply(ids, workspace, "batch").then((outcome) => {
+      if (!outcome.ok) {
+        notify(t("skills.toast.failed", { message: outcome.error }));
+        return;
+      }
+      notify(applySummaryText(summarizeApplies(outcome.value)), "success");
+      onChanged?.();
+    });
   };
 
   const items: MenuItem[] = [
     {
       id: "check-all",
-      label: checking ? t("skills.remote.menu.checking") : t("skills.remote.menu.checkAll"),
+      label: state.checking ? t("skills.remote.menu.checking") : t("skills.remote.menu.checkAll"),
       onClick: runCheckAll,
-      disabled: checking || applying,
+      disabled: state.checking || state.applying,
       testId: "skills-remote-check-all",
     },
     {
       id: "update-all",
-      label: applying ? t("skills.remote.menu.applying") : t("skills.remote.menu.updateAll", { count: ids.length }),
+      label: state.applying
+        ? t("skills.remote.menu.applying")
+        : t("skills.remote.menu.updateAll", { count: ids.length }),
       onClick: runUpdateAll,
-      disabled: applying || checking || ids.length === 0,
+      disabled: state.applying || state.checking || ids.length === 0,
       testId: "skills-remote-update-all",
     },
     {

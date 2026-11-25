@@ -14,6 +14,7 @@
 
 import type { RegistryDetail, RegistryItem, RegistryKind, RegistrySuggestedConfig } from "../../contract/registry.ts";
 import type { DataProvenance } from "../../../shared/network.ts";
+import { formatDateTime } from "../../../kit/date.ts";
 import { SERVER_NAME_RE } from "../../rules/server.ts";
 import { rawToSubmit } from "../intake/pure.ts";
 import { t } from "../strings.ts";
@@ -256,36 +257,8 @@ export function buildSubmitConfig(
 
 /* ---------------- 结果是怎么来的（D-B19） ---------------- */
 
-const PROVENANCE_ROUTES: readonly string[] = ["direct", "mirror", "cache"];
-
-/**
- * ISO 时间 → 本地「YYYY-MM-DD HH:mm」（解析不了就原样返回）。
- *
- * 技能页的 format.ts 里有一份同样的实现：客户端功能之间不能互相 import（架构规则 5），
- * 而 kit 里没有日期工具，所以这里只能留一份短的（改动时两处一起看）。
- */
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (input: number): string => String(input).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/**
- * 宿主给的 provenance → 契约形状：形状不对（不是对象、route 不认识）就整条丢掉，
- * 按「没标来源」处理——界面上少一行小字，绝不让搜索结果显示不出来。
- */
-export function normalizeProvenance(raw: unknown): DataProvenance | undefined {
-  if (raw === null || typeof raw !== "object") return undefined;
-  const record = raw as Record<string, unknown>;
-  const route = record["route"];
-  if (typeof route !== "string" || !PROVENANCE_ROUTES.includes(route)) return undefined;
-  const at = typeof record["at"] === "string" ? record["at"].trim() : "";
-  const provenance: DataProvenance = { route: route as DataProvenance["route"], at };
-  const host = typeof record["mirrorHost"] === "string" ? record["mirrorHost"].trim() : "";
-  if (host !== "") provenance.mirrorHost = host;
-  return provenance;
-}
+/** 归一化的唯一实现在 shared/network.ts；这里保留兼容性 re-export，调用点不变。 */
+export { normalizeProvenance } from "../../../shared/network.ts";
 
 /**
  * 结果区那一行小字；undefined = 不显示（直连，或没有来源信息）。

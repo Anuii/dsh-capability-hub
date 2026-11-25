@@ -13,6 +13,7 @@
  *
  * 职责划分：
  *   - servers-store.ts：配置的读取与写操作、保存后的跟进、页面提示（可单测）；
+ *   - health-store.ts：连接失败提示的 health 读取与补读（可单测）；
  *   - 本文件：把仓库接到界面上——抽屉的路由、确认对话框的开合、错误边界；
  *   - list.tsx / detail.tsx / json.tsx / dialogs.tsx / intake/json-paste.tsx：视图；
  *   - json-model.ts：JSON 编辑的纯逻辑；view-model.ts：列表与展示逻辑；data.ts：接口封装；strings.ts：全部文案。
@@ -27,7 +28,8 @@ import type { TabProps } from "../../platform/client/tab-props.ts";
 import { Banner, Drawer, EmptyState, SkeletonRows, Toolbar, kit, useStoreState } from "../../kit/index.ts";
 import { JsonPasteView } from "./intake/json-paste.tsx";
 import { RegistrySearchView } from "./registry/registry-view.tsx";
-import { fetchHealth, type HealthPayload } from "../../platform/client/api.ts";
+import { fetchHealth } from "../../platform/client/api.ts";
+import { createHealthStore } from "./health-store.ts";
 import { serversApi } from "./data.ts";
 import { createServersStore } from "./servers-store.ts";
 import { ServerDetailBody } from "./detail.tsx";
@@ -101,44 +103,28 @@ function McpTabInner(): React.ReactElement {
 
   /**
    * 连接失败提示（0.9.0 瘦身后唯一的运行状态信息）：读 GET health 的 mcpServers。
-   *
-   * 时机：进页面读一次，配置一变（保存 / 启停 / 删除）再读一次；刚保存的服务器在
-   * `connecting` 时每 1 秒再补读一次，最多 10 次就停（官方插件连不上会很快变成 failed，
-   * 不能像以前那样常驻轮询）。读 health 失败就当没读（提示只是锦上添花，绝不因此报错）。
+   * 时机与补读规则都在 health-store.ts：进页面读一次，配置一变就重启；connecting 时每 1 秒补读，
+   * 最多 10 次就停；读失败保持旧快照。
    */
-  const [failureHealth, setFailureHealth] = React.useState<HealthPayload | undefined>(undefined);
+  const healthStore = React.useMemo(
+    () =>
+      createHealthStore({
+        read: fetchHealth,
+        timer: {
+          setTimeout: (callback, ms) => setTimeout(callback, ms),
+          clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        },
+      }),
+    [],
+  );
   React.useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = (attempt: number): void => {
-      void fetchHealth().then(
-        (payload) => {
-          if (cancelled) return;
-          setFailureHealth(payload);
-          const settling = (payload.mcpServers ?? []).some((row) => row.state === "connecting");
-          if (settling && attempt < 10) timer = setTimeout(() => tick(attempt + 1), 1000);
-        },
-        () => {
-          /* 读不到就保持现状 */
-        },
-      );
-    };
-    tick(0);
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [config]);
-  const failures = React.useMemo(() => failedServers(failureHealth), [failureHealth]);
+    healthStore.start();
+    return () => healthStore.stop();
+  }, [healthStore, config]);
+  const { health } = useStoreState(healthStore.state);
+  const failures = React.useMemo(() => failedServers(health), [health]);
   /** 手动重读一次 health：横幅可能因为别处改了配置（或服务器自己恢复）而过时，给它一个出口。 */
-  const recheckFailures = React.useCallback((): void => {
-    void fetchHealth().then(
-      (payload) => setFailureHealth(payload),
-      () => {
-        /* 读不到就保持现状 */
-      },
-    );
-  }, []);
+  const recheckFailures = (): void => healthStore.recheck();
 
   const servers = config?.servers ?? [];
   const names = servers.map((server) => server.serverName);

@@ -15,14 +15,7 @@
 import { parseRepoRef } from "./sourceurl.ts";
 import { badRequest, validation } from "../../shared/errors.ts";
 import { errorText } from "../../shared/error-text.ts";
-import {
-  lookup,
-  readSearchCache,
-  searchCacheFilePath,
-  store,
-  writeSearchCache,
-  type SearchCacheEntry,
-} from "../../shared/node/search-cache.ts";
+import { searchCacheFilePath, searchWithCache } from "../../shared/node/search-cache.ts";
 import { optionalInput, optionalInputList, patchInput, recordOrEmpty, requireInput } from "../../shared/request.ts";
 import { assertMirrorInput, normalizeMirror, readSettings, writeSettings } from "./settings.ts";
 import { assertRepoShape } from "./repos.ts";
@@ -77,15 +70,6 @@ function resolveRepoInput(raw: string, explicitRef?: string): { repo: string; re
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * 这些失败才用缓存顶（D-B19：网络异常 / 超时 / 429 / 5xx）。
- * 其余错误（例如路由层自己的 400 / 422）照旧原样抛——参数错误不该被一份旧结果掩盖。
- */
-function isCacheableSearchFailure(error: unknown): boolean {
-  const code = isRecord(error) ? error.code : undefined;
-  return code === "UPSTREAM" || code === "RATE_LIMITED";
-}
-
 export function createSkillsRemoteRoutes(deps: RoutesDeps): Record<string, RouteHandler> {
   const { ctx, skills, github, sources, repos, catalog, meta, fingerprints } = deps;
   const now = deps.now;
@@ -97,41 +81,11 @@ export function createSkillsRemoteRoutes(deps: RoutesDeps): Record<string, Route
   /** 缓存文件：<hubHome>/search-cache.json（与 mcp-registry 共用一份，键带来源前缀）。 */
   const searchCacheFile = searchCacheFilePath(ctx.hubHome);
 
-  /**
-   * 把一次成功的搜索结果写进缓存（同一个关键词只留最近 1 条）。
-   * 缓存只是「有更好」：读写失败只记 warning，本次响应照常返回，绝不因此报错。
-   */
-  async function rememberSearch(query: string, results: SearchResultItem[], at: string): Promise<void> {
-    try {
-      const cache = await readSearchCache(searchCacheFile);
-      const entry: SearchCacheEntry = {
-        source: "skills.sh",
-        query,
-        at,
-        // skills.sh 永不走 GitHub 镜像（D-B19）：实际路线固定是直连
-        route: "direct",
-        payload: { results },
-      };
-      await writeSearchCache(searchCacheFile, store(cache, entry));
-      ctx.logger.debug("skills-remote: 搜索「" + query + "」的结果已写入搜索缓存");
-    } catch (error) {
-      ctx.logger.warn("skills-remote: 写搜索缓存失败（本次搜索结果照常返回）：" + errorText(error));
-    }
-  }
-
-  /**
-   * 失败回落：同一关键词（trim + 小写后）有缓存就返回缓存的 results，
-   * provenance 标的是**缓存写入时刻**（界面上显示「缓存于 X」）。
-   */
-  async function cachedSearch(query: string): Promise<SearchResponse | undefined> {
-    const cache = await readSearchCache(searchCacheFile);
-    const entry = lookup(cache, "skills.sh", query);
-    if (entry === undefined) return undefined;
-    // payload 是我们自己写进去的（形状见 rememberSearch）；这里只兜「文件被手改坏」的情况
-    const payload = isRecord(entry.payload) ? entry.payload : undefined;
-    const results = payload !== undefined && Array.isArray(payload.results) ? payload.results : undefined;
-    if (results === undefined) return undefined;
-    return { results: results as SearchResultItem[], provenance: { route: "cache", at: entry.at } };
+  /** 缓存里的 payload → results；形状不对（文件被手改坏）就当没有缓存。 */
+  function cachedResults(payload: unknown): SearchResultItem[] | undefined {
+    const record = isRecord(payload) ? payload : undefined;
+    const results = record !== undefined && Array.isArray(record.results) ? record.results : undefined;
+    return results === undefined ? undefined : (results as SearchResultItem[]);
   }
 
   routes["GET skills/sources"] = async (req) => {
@@ -321,38 +275,43 @@ export function createSkillsRemoteRoutes(deps: RoutesDeps): Record<string, Route
       }
       limit = parsed;
     }
-    let payload: unknown;
-    try {
-      payload = await github.searchSkillsSh(q, limit, 0);
-    } catch (error) {
-      // D-B19：网络问题不该直接摆到界面上——同一关键词有缓存就先给缓存（标注缓存时刻）
-      const fallback = isCacheableSearchFailure(error) ? await cachedSearch(q) : undefined;
-      if (fallback === undefined) throw error;
-      ctx.logger.warn(
-        "skills-remote: 搜索「" +
-          q +
-          "」失败，改用 " +
-          (fallback.provenance?.at ?? "上次") +
-          " 的缓存结果（" +
-          fallback.results.length +
-          " 条）：" +
-          errorText(error),
-      );
-      return fallback;
-    }
-    // 已知来源里能找到同名技能时，顺手补上 skillPath（便于 UI 直接跳安装）
-    const known = new Map(
-      (await sources.list()).map((entry) => [
-        `${entry.repo.toLowerCase()}|${entry.skillId.toLowerCase()}`,
-        entry.skillPath,
-      ]),
-    );
-    const results: SearchResultItem[] = normalizeSkillsShResponse(payload, {
-      skillPathLookup: (repo, skillId) => known.get(`${repo.toLowerCase()}|${skillId.toLowerCase()}`),
+    const outcome = await searchWithCache<SearchResultItem[]>({
+      file: searchCacheFile,
+      source: "skills.sh",
+      query: q,
+      now,
+      load: async () => {
+        const payload = await github.searchSkillsSh(q, limit, 0);
+        // 已知来源里能找到同名技能时，顺手补上 skillPath（便于 UI 直接跳安装）
+        const known = new Map(
+          (await sources.list()).map((entry) => [
+            `${entry.repo.toLowerCase()}|${entry.skillId.toLowerCase()}`,
+            entry.skillPath,
+          ]),
+        );
+        return normalizeSkillsShResponse(payload, {
+          skillPathLookup: (repo, skillId) => known.get(`${repo.toLowerCase()}|${skillId.toLowerCase()}`),
+        });
+      },
+      // skills.sh 永不走 GitHub 镜像（D-B19）：实际路线固定是直连，只有 results 进缓存
+      encode: (results) => ({ results }),
+      decode: cachedResults,
+      onWritten: () => ctx.logger.debug("skills-remote: 搜索「" + q + "」的结果已写入搜索缓存"),
+      onWriteError: (error) =>
+        ctx.logger.warn("skills-remote: 写搜索缓存失败（本次搜索结果照常返回）：" + errorText(error)),
+      onFallback: ({ at, value, error }) =>
+        ctx.logger.warn(
+          "skills-remote: 搜索「" +
+            q +
+            "」失败，改用 " +
+            at +
+            " 的缓存结果（" +
+            value.length +
+            " 条）：" +
+            errorText(error),
+        ),
     });
-    const at = (now?.() ?? new Date()).toISOString();
-    await rememberSearch(q, results, at);
-    return { results, provenance: { route: "direct", at } };
+    return { results: outcome.value, provenance: outcome.provenance };
   };
 
   routes["POST skills/install"] = async (req) => {

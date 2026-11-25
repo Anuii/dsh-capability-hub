@@ -4,14 +4,15 @@
  * UI-C 之后这一段只在**有来源时**才渲染（没有来源时由 source.tsx 给一句「无来源」+ 两个文字按钮）。
  * 检查更新只在用户点击时发生；检查结果只用一个标记表达，不再有第三处状态文字。
  * 被限流时宿主的错误文案会说明原因，这里照常把它显示在红字里。
+ *
+ * 请求与在途状态都在 remoteStore（与工具栏的批量动作共用一份）；这里只决定结果怎么显示。
  */
 
 import * as React from "react";
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Badge, useStoreState } from "../../../kit/index.ts";
-import { applyUpdates, checkUpdates } from "./data.ts";
 
-import { remoteStore } from "./store.ts";
+import { remoteStore, type UpdateScope } from "./store.ts";
 import {
   applySummaryText,
   isFlatSkill,
@@ -24,7 +25,6 @@ import {
 import { styles } from "../styles.ts";
 import { t } from "../strings.ts";
 import type { SkillSummary } from "../../contract/local.ts";
-import { errorText } from "../../../shared/error-text.ts";
 
 export interface SkillUpdateSectionProps {
   skill: SkillSummary;
@@ -41,8 +41,6 @@ export interface SkillUpdateSectionProps {
 export function SkillUpdateSection(props: SkillUpdateSectionProps): React.ReactElement | null {
   const { skill, workspace } = props;
   const state = useStoreState(remoteStore.state);
-  const [checking, setChecking] = React.useState<boolean>(false);
-  const [updating, setUpdating] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string | undefined>(undefined);
   const [result, setResult] = React.useState<string | undefined>(undefined);
 
@@ -50,49 +48,31 @@ export function SkillUpdateSection(props: SkillUpdateSectionProps): React.ReactE
   if (isFlatSkill(skill) || !props.hasSource) return null;
 
   const item = state.checks[skill.id];
+  const scope: UpdateScope = { skillId: skill.id };
+  const checking = state.checkingSkills.has(skill.id);
+  const updating = state.applyingSkills.has(skill.id);
   const busy = checking || updating;
 
   const doCheck = (): void => {
-    setChecking(true);
     setError(undefined);
-    void checkUpdates([skill.id], workspace).then(
-      (payload) => {
-        remoteStore.setChecks(payload.results);
-        setChecking(false);
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-        setChecking(false);
-      },
-    );
+    void remoteStore.check([skill.id], workspace, scope).then((outcome) => {
+      if (!outcome.ok) setError(outcome.error);
+    });
   };
 
   const doUpdate = (): void => {
-    setUpdating(true);
     setError(undefined);
     setResult(undefined);
-    void applyUpdates([skill.id], workspace).then(
-      (payload) => {
-        const applied = payload.results[0];
-        setResult(applySummaryText(summarizeApplies(payload.results)));
-        if (applied !== undefined && !applied.ok) setError(applied.message ?? t("skills.detail.none"));
-        remoteStore.setCheck(
-          applied !== undefined && applied.ok
-            ? { skillId: skill.id, status: "up-to-date" }
-            : {
-                skillId: skill.id,
-                status: "error",
-                ...(applied?.message === undefined ? {} : { message: applied.message }),
-              },
-        );
-        setUpdating(false);
-        props.onChanged?.();
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-        setUpdating(false);
-      },
-    );
+    void remoteStore.apply([skill.id], workspace, scope).then((outcome) => {
+      if (!outcome.ok) {
+        setError(outcome.error);
+        return;
+      }
+      const applied = outcome.value[0];
+      setResult(applySummaryText(summarizeApplies(outcome.value)));
+      if (applied !== undefined && !applied.ok) setError(applied.message ?? t("skills.detail.none"));
+      props.onChanged?.();
+    });
   };
 
   const available = item?.status === "update-available";

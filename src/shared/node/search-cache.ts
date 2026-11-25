@@ -18,7 +18,7 @@
 import path from "node:path";
 
 import { atomicWriteFile, readTextFile } from "./fsx.ts";
-import type { NetworkRoute } from "../network.ts";
+import type { DataProvenance, NetworkRoute } from "../network.ts";
 
 /** 缓存文件的版本；形状变了就升这个数，旧文件读到即按空缓存处理。 */
 export const SEARCH_CACHE_VERSION = 1;
@@ -161,4 +161,88 @@ export function store(cache: SearchCache, entry: SearchCacheEntry): SearchCache 
 /** 原子写整份缓存（父目录不存在时自动建）。 */
 export async function writeSearchCache(file: string, cache: SearchCache): Promise<void> {
   await atomicWriteFile(file, JSON.stringify(cache, null, 2) + "\n");
+}
+
+/** 一次搜索的结果：业务结果 + 它是怎么来的（刚联网取回，还是来自缓存）。 */
+export interface SearchOutcome<T> {
+  value: T;
+  provenance: DataProvenance;
+}
+
+/** 泛型搜索动作的注入点：调用方只提供业务部分，缓存与回落策略由本文件统一。 */
+export interface SearchActionOptions<T> {
+  /** 缓存文件（<hubHome>/search-cache.json）。 */
+  file: string;
+  /** 哪一份搜索结果：决定键的来源前缀。 */
+  source: SearchCacheSource;
+  /** 用户输入的关键词（进键时归一化，存进缓存时原样保留）。 */
+  query: string;
+  /** 真正联网取数据。 */
+  load: () => Promise<T>;
+  /** 业务结果 → 进缓存的 payload（provenance 每次现算，不该进缓存）。 */
+  encode: (value: T) => unknown;
+  /** 缓存 payload → 业务结果；形状不对（文件被手改坏）返回 undefined，按没有缓存处理。 */
+  decode: (payload: unknown) => T | undefined;
+  /** 取当前时刻（缺省 new Date()）。 */
+  now?: () => Date;
+  /** false = 这条结果不进缓存、也不回落（缺省 true；例如翻页：缓存只对应第一页）。 */
+  cache?: boolean;
+  /** 成功写进缓存后回调（宿主在这里记一条 debug，语义与各功能原来的文案一致）。 */
+  onWritten: () => void;
+  /** 写缓存失败：只记 warning，本次结果照常返回。 */
+  onWriteError: (error: unknown) => void;
+  /** 用缓存顶替时记一条 warning（at = 缓存写入时刻）。 */
+  onFallback: (info: { at: string; value: T; error: unknown }) => void;
+}
+
+/** 这些失败才用缓存顶（D-B19：网络异常 / 超时 / 429 / 5xx）；其余错误原样抛。 */
+function isCacheableSearchFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  return (error as { code?: unknown }).code === "UPSTREAM" || (error as { code?: unknown }).code === "RATE_LIMITED";
+}
+
+/** 把一次成功的结果写进缓存（同一个关键词只留最近 1 条）；读写失败只记 warning。 */
+async function rememberSearch<T>(options: SearchActionOptions<T>, value: T, at: string): Promise<void> {
+  try {
+    const entry: SearchCacheEntry = {
+      source: options.source,
+      query: options.query,
+      at,
+      route: "direct",
+      payload: options.encode(value),
+    };
+    await writeSearchCache(options.file, store(await readSearchCache(options.file), entry));
+    options.onWritten();
+  } catch (error) {
+    options.onWriteError(error);
+  }
+}
+
+/** 失败回落：同一关键词有缓存就返回缓存结果，provenance 标的是**缓存写入时刻**。 */
+async function cachedSearch<T>(options: SearchActionOptions<T>): Promise<SearchOutcome<T> | undefined> {
+  const entry = lookup(await readSearchCache(options.file), options.source, options.query);
+  if (entry === undefined) return undefined;
+  const value = options.decode(entry.payload);
+  if (value === undefined) return undefined;
+  return { value, provenance: { route: "cache", at: entry.at } };
+}
+
+/**
+ * 一次带缓存兜底的搜索：成功就记忆并标直连；可缓存失败（UPSTREAM / RATE_LIMITED）且同关键词有缓存时
+ * 返回缓存并标缓存时刻；其余错误原样抛。两个功能模块只提供 load / encode / decode 与日志文案。
+ */
+export async function searchWithCache<T>(options: SearchActionOptions<T>): Promise<SearchOutcome<T>> {
+  const caching = options.cache !== false;
+  let value: T;
+  try {
+    value = await options.load();
+  } catch (error) {
+    const fallback = caching && isCacheableSearchFailure(error) ? await cachedSearch(options) : undefined;
+    if (fallback === undefined) throw error;
+    options.onFallback({ at: fallback.provenance.at, value: fallback.value, error });
+    return fallback;
+  }
+  const at = (options.now?.() ?? new Date()).toISOString();
+  if (caching) await rememberSearch(options, value, at);
+  return { value, provenance: { route: "direct", at } };
 }

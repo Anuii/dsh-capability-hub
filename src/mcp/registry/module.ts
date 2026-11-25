@@ -25,14 +25,7 @@
 
 import { badRequest, notFound, rateLimited, upstream } from "../../shared/errors.ts";
 import { errorText } from "../../shared/error-text.ts";
-import {
-  lookup,
-  readSearchCache,
-  searchCacheFilePath,
-  store,
-  writeSearchCache,
-  type SearchCacheEntry,
-} from "../../shared/node/search-cache.ts";
+import { searchCacheFilePath, searchWithCache } from "../../shared/node/search-cache.ts";
 import { mapRegistryServer, registryItemOf, type MapRegistryServerResult } from "../rules/registry-map.ts";
 import type { RegistryDetail, RegistryItem, RegistrySearchResult } from "../contract/registry.ts";
 import type { HubContext, HubModule, RouteHandler, RouteRequest } from "../../platform/contract/host.ts";
@@ -69,15 +62,6 @@ export interface McpRegistryModuleOptions {
 type Rec = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is Rec => typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * 这些失败才用缓存顶（D-B19：超时 / 网络异常 / 429 / 5xx / 上游返回异常）。
- * 其余错误（例如路由层自己的 400）照旧原样抛。
- */
-function isCacheableSearchFailure(error: unknown): boolean {
-  const code = isRecord(error) ? error.code : undefined;
-  return code === "UPSTREAM" || code === "RATE_LIMITED";
-}
 
 /**
  * 夹具数据。两条覆盖「一键生成」的两条主路：
@@ -242,38 +226,10 @@ export function createMcpRegistryModule(ctx: HubContext, opts: McpRegistryModule
     return payload;
   }
 
-  /**
-   * 把一次成功的第一页搜索结果写进缓存。
-   * 缓存只是「有更好」：读写失败只记 warning，本次响应照常返回。
-   */
-  async function rememberSearch(q: string, result: RegistrySearchResult, at: string): Promise<void> {
-    try {
-      const cache = await readSearchCache(searchCacheFile);
-      const entry: SearchCacheEntry = {
-        source: "registry",
-        query: q,
-        at,
-        // registry 不走 GitHub 镜像（D-B19 的镜像只代理 GitHub）：实际路线固定是直连。
-        route: "direct",
-        payload: cachePayload(result),
-      };
-      await writeSearchCache(searchCacheFile, store(cache, entry));
-      ctx.logger.debug("mcp-registry: 搜索「" + q + "」的结果已写入搜索缓存");
-    } catch (error) {
-      ctx.logger.warn("mcp-registry: 写搜索缓存失败（本次搜索结果照常返回）：" + errorText(error));
-    }
-  }
-
-  /** 失败回落：同一关键词有缓存就返回缓存的 items，provenance 标「缓存写入时刻」。 */
-  async function cachedSearch(q: string): Promise<RegistrySearchResult | undefined> {
-    const cache = await readSearchCache(searchCacheFile);
-    const entry = lookup(cache, "registry", q);
-    if (entry === undefined) return undefined;
-    const payload = isRecord(entry.payload) ? entry.payload : undefined;
-    const items = payload !== undefined && Array.isArray(payload.items) ? payload.items : undefined;
-    if (items === undefined) return undefined;
-    // 缓存内容是我们自己写进去的（形状见 cachePayload），这里只兜「文件被手改坏」的情况。
-    return { items: items as RegistryItem[], provenance: { route: "cache", at: entry.at } };
+  /** 缓存里的 payload → 搜索结果；形状不对（文件被手改坏）就当没有缓存。 */
+  function cachedResult(payload: unknown): RegistrySearchResult | undefined {
+    const items = isRecord(payload) ? payload.items : undefined;
+    return Array.isArray(items) ? { items: items as RegistryItem[] } : undefined;
   }
 
   /** registry 的一条 server → RegistryDetail（能生成就给 raw + notes，不能就给 unsupported）。 */
@@ -327,32 +283,41 @@ export function createMcpRegistryModule(ctx: HubContext, opts: McpRegistryModule
       if (cursor !== undefined) url.searchParams.set("cursor", cursor);
       ctx.logger.debug("mcp-registry: 搜索「" + q + "」（超时 " + REGISTRY_TIMEOUT_MS + " ms）");
       const started = Date.now();
-      let body: unknown;
-      try {
-        body = await requestJson(url, { label: "搜索", signal: req.signal });
-      } catch (error) {
-        // D-B19：网络失败不直接摆到界面上。带 cursor 的翻页不回落（缓存只对应第一页）。
-        const fallback = cursor === undefined && isCacheableSearchFailure(error) ? await cachedSearch(q) : undefined;
-        if (fallback === undefined) throw error;
-        ctx.logger.warn(
-          "mcp-registry: 搜索「" +
-            q +
-            "」失败，改用 " +
-            (fallback.provenance?.at ?? "上次") +
-            " 的缓存结果（" +
-            fallback.items.length +
-            " 条）：" +
-            errorText(error),
-        );
-        return fallback;
-      }
-      const result = toSearchResult(body);
-      const at = new Date().toISOString();
-      if (cursor === undefined) await rememberSearch(q, result, at);
+      // 带 cursor 的翻页既不写缓存也不回落（缓存只对应第一页）；失败仍照旧抛中文错误。
+      const outcome = await searchWithCache<RegistrySearchResult>({
+        file: searchCacheFile,
+        source: "registry",
+        query: q,
+        cache: cursor === undefined,
+        load: async () => toSearchResult(await requestJson(url, { label: "搜索", signal: req.signal })),
+        // registry 不走 GitHub 镜像（D-B19 的镜像只代理 GitHub）：路线固定直连，payload 只留 items 与游标
+        encode: cachePayload,
+        decode: cachedResult,
+        onWritten: () => ctx.logger.debug("mcp-registry: 搜索「" + q + "」的结果已写入搜索缓存"),
+        onWriteError: (error) =>
+          ctx.logger.warn("mcp-registry: 写搜索缓存失败（本次搜索结果照常返回）：" + errorText(error)),
+        onFallback: ({ at, value, error }) =>
+          ctx.logger.warn(
+            "mcp-registry: 搜索「" +
+              q +
+              "」失败，改用 " +
+              at +
+              " 的缓存结果（" +
+              value.items.length +
+              " 条）：" +
+              errorText(error),
+          ),
+      });
       ctx.logger.debug(
-        "mcp-registry: 搜索「" + q + "」返回 " + result.items.length + " 条（" + (Date.now() - started) + " ms）",
+        "mcp-registry: 搜索「" +
+          q +
+          "」返回 " +
+          outcome.value.items.length +
+          " 条（" +
+          (Date.now() - started) +
+          " ms）",
       );
-      return { ...result, provenance: { route: "direct", at } };
+      return { ...outcome.value, provenance: outcome.provenance };
     },
 
     "GET mcp/registry/detail": async (req) => {

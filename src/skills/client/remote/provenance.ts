@@ -7,6 +7,9 @@
  *   - mirror → 「经镜像 ghfast.top」
  *   - direct → 不显示（刚联网取到就是正常结果，安静）
  *
+ * 归一化（normalizeProvenance）与日期格式（formatDateTime）在共享层各只有一份：
+ * 前者在 shared/network.ts，后者在 kit/date.ts；这里只保留兼容性 re-export，调用点不变。
+ *
  * 不碰 DOM / React / 网络，node:test 直接测（test/skills/client/provenance.test.ts）。
  * 文案走 ../strings.ts 的 t()，所以测试断言的就是界面上真正会出现的字。
  */
@@ -15,27 +18,10 @@ import { formatDateTime } from "../format.ts";
 import { t } from "../strings.ts";
 import type { DataProvenance } from "../../../shared/network.ts";
 
-const ROUTES: readonly string[] = ["direct", "mirror", "cache"];
+export { normalizeProvenance } from "../../../shared/network.ts";
 
 function nonEmpty(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-/**
- * 宿主给的 provenance → 契约形状（D-B19）。
- *
- * 形状不对（不是对象、route 不认识）就整条丢掉：按「没标来源」处理，绝不让界面崩。
- * at 缺失时留空串（cache 那一行退化成「缓存结果」），mirrorHost 只在非空时带上。
- */
-export function normalizeProvenance(raw: unknown): DataProvenance | undefined {
-  if (raw === null || typeof raw !== "object") return undefined;
-  const record = raw as Record<string, unknown>;
-  const route = record["route"];
-  if (typeof route !== "string" || !ROUTES.includes(route)) return undefined;
-  const provenance: DataProvenance = { route: route as DataProvenance["route"], at: nonEmpty(record["at"]) };
-  const host = nonEmpty(record["mirrorHost"]);
-  if (host !== "") provenance.mirrorHost = host;
-  return provenance;
 }
 
 /**
