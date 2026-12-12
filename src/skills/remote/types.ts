@@ -8,7 +8,10 @@ import type { RepoRecord, DiscoverySkill, InstallTarget } from "../contract/remo
 import type { NetworkEvent } from "./github.ts";
 
 /** 远程技能模块用到的本地技能接口子集（外壳注入；测试用假实现）。 */
-export type SkillsLocalPort = Pick<LocalApi, "list" | "get" | "setEnabled" | "moveToTrash" | "rootPath" | "restore">;
+export type SkillsLocalPort = Pick<
+  LocalApi,
+  "list" | "listIds" | "get" | "setEnabled" | "moveToTrash" | "rootPath" | "restore"
+>;
 
 /* ---------- skills-remote 自身（PLAN §3.4 / §3.7） ---------- */
 

@@ -23,12 +23,13 @@
  */
 
 import { filesUnderDirectory, locateSkillDirectory, type TarEntry } from "./tar.ts";
+import { indexDirectoryFiles } from "./directory-index.ts";
 import { hashFiles, type FolderHash, type HashFile } from "./hash.ts";
 import { upstreamSkillFiles, upstreamSkillHash } from "./rootskill.ts";
 import { skillDirOf } from "./sourceurl.ts";
 import { mapLimited, type Limiter } from "./limited.ts";
 import { upstream } from "../../shared/errors.ts";
-import type { GitHubClient, TarballResult, TreeSnapshot } from "./github.ts";
+import type { GitHubClient, TarballResult, TreeEntry, TreeSnapshot } from "./github.ts";
 
 /** 取内容只需要 GitHub 客户端的这几个方法（便于测试注入） */
 export type ContentGitHub = Pick<GitHubClient, "tree" | "rawFile" | "downloadTarball" | "defaultBranch">;
@@ -66,10 +67,6 @@ export interface RepoContentsPlan {
 /** 目录树里「文件」的判定：blob 且不是符号链接（mode 120000）；子模块是 type=commit，天然不在内 */
 function isFileBlob(entry: { type: string; mode?: string }): boolean {
   return entry.type === "blob" && entry.mode !== "120000";
-}
-
-function underDirectory(entryPath: string, dir: string): boolean {
-  return entryPath.startsWith(dir === "" ? "" : `${dir}/`);
 }
 
 /**
@@ -117,6 +114,13 @@ export async function planRepoContents(
   }
 
   const plans = new Map<string, ContentPlan | Error>();
+  // 全部命中指纹时无需遍历树。第一次真正下载时才给这批技能建索引。
+  const directories = new Set<string>();
+  let files: Map<string, TreeEntry[]> | undefined;
+  function blobsFor(tree: TreeSnapshot, dir: string) {
+    files ??= indexDirectoryFiles(directories, tree.byPath.values(), isFileBlob);
+    return files.get(dir)!;
+  }
   /** 回退时整份 tar.gz 只下载一次，多个技能共用 */
   let tarballPromise: Promise<TarballResult> | undefined;
   const tarball = (): Promise<TarballResult> => {
@@ -157,10 +161,20 @@ export async function planRepoContents(
       continue;
     }
     const dirSha = tree.byPath.get(resolvedDir)?.sha;
+    directories.add(resolvedDir);
     plans.set(skillPath, {
       dir: resolvedDir,
       ...(dirSha === undefined ? {} : { treeSha: dirSha }),
-      load: () => loadFromTree(deps.github, options.repo, tree!, resolvedDir, options.signal, options.limiter),
+      load: () =>
+        loadFromTree(
+          deps.github,
+          options.repo,
+          tree!,
+          resolvedDir,
+          blobsFor(tree!, resolvedDir),
+          options.signal,
+          options.limiter,
+        ),
     });
   }
 
@@ -219,14 +233,13 @@ async function loadFromTree(
   repo: string,
   tree: TreeSnapshot,
   dir: string,
+  blobs: TreeEntry[],
   signal?: AbortSignal,
   limiter?: Limiter,
 ): Promise<SkillContent> {
   // 先把顺序定下来（按 rel 排序），再并行下载：mapLimited 按下标写回结果，
   // 因此 filesUnderDirectory 拿到的顺序、以及最终哈希都与串行时完全一致。
-  const blobs = [...tree.byPath.values()]
-    .filter((entry) => isFileBlob(entry) && underDirectory(entry.path, dir))
-    .sort((a, b) => a.path.localeCompare(b.path));
+  blobs.sort((a, b) => a.path.localeCompare(b.path));
   const through = limiter ?? (async <R>(run: () => Promise<R>): Promise<R> => await run());
   const loaded = await mapLimited(blobs, blobs.length, async (entry) => {
     const data = await through(() => github.rawFile(repo, tree.ref, entry.path, signal));

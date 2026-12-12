@@ -102,10 +102,12 @@ export async function checkUpdates(
   const results: UpdateCheckItem[] = [];
   const groups = new Map<string, DownloadGroup>();
 
-  for (const skill of targets) {
+  const getSource = deps.sources.reader();
+  const flat = await mapLimited(targets, OPERATION_CONCURRENCY, isFlatSkill);
+  for (const [i, skill] of targets.entries()) {
     // FIX-2（调度者决定）：平铺 .md 技能一律 no-source，且**绝不下载** ——
     // 即使历史数据里有它的来源条目也不去比对（比较基准本身不可信）。
-    if (await isFlatSkill(skill)) {
+    if (flat[i]) {
       results.push({
         skillId: skill.id,
         status: "no-source",
@@ -113,10 +115,7 @@ export async function checkUpdates(
       });
       continue;
     }
-    const record = await deps.sources.get(
-      { rootId: skill.rootId, dirName: skill.dirName, path: skill.path },
-      skill.name ?? skill.dirName,
-    );
+    const record = await getSource(skill, skill.name ?? skill.dirName);
     if (record === undefined || record.entry.repo === "" || !record.entry.skillFolderHash) {
       results.push({
         skillId: skill.id,
@@ -154,6 +153,7 @@ export async function checkUpdates(
   // 技能之间也并行：多个仓库的技能一起排队过同一个闸门（上限 12），
   // 而不是「一组一组串着来」。结果按 groups 的插入顺序摊平，因此返回顺序与串行时一致。
   const groupList = [...groups.values()];
+  const fingerprints = deps.fingerprints?.batch();
   const perGroup = await mapLimited(groupList, UPDATE_CONCURRENCY, async (group) => {
     const plan = planByGroup.get(group.key);
     const items: UpdateCheckItem[] = [];
@@ -177,9 +177,9 @@ export async function checkUpdates(
         !(planned instanceof Error) &&
         planned.treeSha !== undefined &&
         target.contentHash !== undefined &&
-        deps.fingerprints !== undefined
+        fingerprints !== undefined
       ) {
-        const saved = await deps.fingerprints.get(group.repo, group.ref, target.skillPath);
+        const saved = await fingerprints.get(group.repo, group.ref, target.skillPath);
         if (saved !== undefined && saved.treeSha === planned.treeSha && saved.contentHash === target.contentHash) {
           if (saved.upToDate) {
             items.push({ skillId: target.skillId, status: "up-to-date" });
@@ -209,7 +209,7 @@ export async function checkUpdates(
       // 核对过就记指纹（结论一并记下）：下次命中就只剩一次 trees 请求，
       // 「有更新」的那些不再每次重新下载整目录。
       if (loaded.treeSha !== undefined && target.contentHash !== undefined) {
-        await deps.fingerprints?.put(group.repo, group.ref, target.skillPath, {
+        fingerprints?.put(group.repo, group.ref, target.skillPath, {
           contentHash: target.contentHash,
           treeSha: loaded.treeSha,
           upToDate,
@@ -228,6 +228,7 @@ export async function checkUpdates(
     return items;
   });
   for (const items of perGroup) results.push(...items);
+  await fingerprints?.flush();
 
   const rate = deps.github.lastKnownRateLimit;
   const payload: UpdateCheckResult = {
@@ -246,8 +247,11 @@ export async function applyUpdates(
   const results: UpdateApplyItem[] = [];
 
   const locatedList: LocatedSkill[] = [];
+  const listed = await deps.skills.list({ workspace: options.workspace });
+  const local = new Map(listed.skills.map((skill) => [skill.id, skill]));
+  const getSource = deps.sources.reader();
   for (const id of ids) {
-    const located = await locateSkill({ skills: deps.skills, sources: deps.sources }, id, options.workspace);
+    const located = await locateSkill(local.get(id), getSource);
     if (located === undefined) {
       results.push({ skillId: id, ok: false, message: `找不到技能 ${id}。` });
       continue;

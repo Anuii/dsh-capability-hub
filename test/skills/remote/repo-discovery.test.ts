@@ -138,6 +138,32 @@ async function build(
   return { home, hubHome, ctx, skills, fake, call };
 }
 
+test("浏览按完整目录归集，保留首条元数据并忽略已有技能目录的后代", async () => {
+  const archive = tarGzOf([
+    { path: "tools/a/skill.md", data: "---\nname: first\n---\n" },
+    { path: "tools/a/SKILL.md", data: "---\nname: second\n---\n" },
+    { path: "tools/a/child/SKILL.md", data: "---\nname: nested\n---\n" },
+    { path: "tools/ab/SKILL.md", data: "---\nname: sibling\n---\n" },
+    { path: "TOOLS/ab/child/SKILL.md", data: "---\nname: hidden\n---\n" },
+    { path: "tools/abc/../invalid.txt", data: "不属于技能目录" },
+  ]);
+  const env = await build({ routes: [{ match: () => true, response: () => new Response(new Uint8Array(archive)) }] });
+  const result = await env.call("POST skills/repo/browse", { body: { repo: "example/demo", ref: "main" } });
+  assert.deepEqual(result.skills, [
+    { skillPath: "tools/a/SKILL.md", dirName: "a", name: "first" },
+    { skillPath: "tools/ab/SKILL.md", dirName: "ab", name: "sibling" },
+  ]);
+});
+
+test("浏览不能漏掉技能目录深处的不安全文件，即使它出现在 SKILL.md 之前", async () => {
+  const archive = tarGzOf([
+    { path: "tools/demo/a/b/c/d/e/../invalid.txt", data: "越界" },
+    { path: "tools/demo/SKILL.md", data: "---\nname: demo\n---\n" },
+  ]);
+  const env = await build({ routes: [{ match: () => true, response: () => new Response(new Uint8Array(archive)) }] });
+  await assert.rejects(env.call("POST skills/repo/browse", { body: { repo: "example/demo", ref: "main" } }), /不安全/);
+});
+
 test("从未扫描：GET 只读、不联网，cached=false，列出预置仓库", async () => {
   const downloads: string[] = [];
   const env = await build({ routes: archiveRoutes(downloads) });

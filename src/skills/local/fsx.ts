@@ -34,15 +34,26 @@ export interface ReadTextResult {
   mtimeMs: number;
 }
 
-export async function readFileText(p: string): Promise<ReadTextResult | undefined> {
-  let buffer: Buffer;
-  let st: import("node:fs").Stats;
+/** 扫描和启停直接交给 frontmatter 按字节解码。 */
+export async function readFileBytes(p: string): Promise<{ buffer: Buffer; mtimeMs: number } | undefined> {
   try {
-    buffer = await fs.readFile(p);
-    st = await fs.stat(p);
+    // 同一个句柄读取内容和时间，避免按路径重新打开，也不会混入并发替换后的文件时间。
+    const handle = await fs.open(p, "r");
+    try {
+      const [buffer, stat] = await Promise.all([handle.readFile(), handle.stat()]);
+      return { buffer, mtimeMs: stat.mtimeMs };
+    } finally {
+      await handle.close();
+    }
   } catch {
     return undefined;
   }
+}
+
+export async function readFileText(p: string): Promise<ReadTextResult | undefined> {
+  const read = await readFileBytes(p);
+  if (read === undefined) return undefined;
+  const { buffer, mtimeMs } = read;
   let validUtf8 = true;
   let text: string;
   try {
@@ -51,7 +62,7 @@ export async function readFileText(p: string): Promise<ReadTextResult | undefine
     validUtf8 = false;
     text = buffer.toString("utf8");
   }
-  return { buffer, text, validUtf8, mtimeMs: st.mtimeMs };
+  return { buffer, text, validUtf8, mtimeMs };
 }
 
 /** 递归复制（保留目录结构；不跟随符号链接）。 */

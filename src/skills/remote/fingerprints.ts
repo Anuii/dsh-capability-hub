@@ -77,6 +77,8 @@ function readShape(raw: unknown): FingerprintsFile {
 }
 
 export interface FingerprintStore {
+  /** 一轮检查共用读取结果，结束时只合并本轮改过的键。 */
+  batch(): FingerprintBatch;
   /** 读一条（文件缺失 / 损坏都返回 undefined） */
   get(repo: string, ref: string | undefined, skillPath: string): Promise<SkillFingerprint | undefined>;
   /** 写入 / 覆盖一条 */
@@ -86,6 +88,12 @@ export interface FingerprintStore {
     skillPath: string,
     value: { contentHash: string; treeSha: string; upToDate: boolean; verifiedAt?: string },
   ): Promise<void>;
+}
+
+interface FingerprintBatch {
+  get: FingerprintStore["get"];
+  put(...args: Parameters<FingerprintStore["put"]>): void;
+  flush(): Promise<void>;
 }
 
 /**
@@ -99,26 +107,44 @@ export function createFingerprintStore(ctx: HubContext): FingerprintStore {
     return readShape(await readJsonFile<FingerprintsFile>(fingerprintsFilePath(ctx)));
   }
 
-  return {
-    async get(repo, ref, skillPath) {
-      const file = await read();
-      return file.entries[fingerprintKey(repo, ref, skillPath)];
-    },
-    put(repo, ref, skillPath, value) {
-      const next = chain.then(async () => {
-        const file = await read();
-        file.entries[fingerprintKey(repo, ref, skillPath)] = {
-          contentHash: value.contentHash,
-          treeSha: value.treeSha,
-          upToDate: value.upToDate,
+  function batch(): FingerprintBatch {
+    let snapshot: Promise<FingerprintsFile> | undefined;
+    const changes = new Map<string, SkillFingerprint>();
+    return {
+      async get(repo, ref, skillPath) {
+        const key = fingerprintKey(repo, ref, skillPath);
+        return changes.get(key) ?? (await (snapshot ??= read())).entries[key];
+      },
+      put(repo, ref, skillPath, value) {
+        changes.set(fingerprintKey(repo, ref, skillPath), {
+          ...value,
           verifiedAt: value.verifiedAt ?? new Date().toISOString(),
-        };
-        await writeJsonFile(fingerprintsFilePath(ctx), { ...file, version: FINGERPRINTS_VERSION });
-      });
-      chain = next.catch((error: unknown) => {
-        ctx.logger.warn("写入目录指纹失败（不影响本次结果）", (error as Error).message);
-      });
-      return chain.then(() => undefined);
+        });
+      },
+      async flush() {
+        if (changes.size === 0) return;
+        // 在写队列中重新读盘，不能拿检查开始时的快照覆盖其间安装或更新写入的其他键。
+        chain = chain
+          .then(async () => {
+            const file = await read();
+            for (const [key, value] of changes) file.entries[key] = value;
+            await writeJsonFile(fingerprintsFilePath(ctx), file);
+          })
+          .catch((error: unknown) => {
+            ctx.logger.warn("写入目录指纹失败（不影响本次结果）", (error as Error).message);
+          });
+        await chain;
+      },
+    };
+  }
+
+  return {
+    batch,
+    get: (...args) => batch().get(...args),
+    put(...args) {
+      const one = batch();
+      one.put(...args);
+      return one.flush();
     },
   };
 }

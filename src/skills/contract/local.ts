@@ -122,8 +122,12 @@ export interface MoveToTrashOptions {
 /** 本地技能模块的进程内接口（外壳注入远程技能模块）。 */
 export interface SkillsLocalApi {
   list(opts: { workspace?: string }): Promise<ListResult>;
+  /** 仅枚举列表中的技能 ID，供来源记录判断是否悬空。 */
+  listIds(opts: { workspace?: string }): Promise<ReadonlySet<string>>;
   get(id: string, opts: { workspace?: string }): Promise<SkillSummary | undefined>;
   setEnabled(id: string, enabled: boolean, opts: { workspace?: string }): Promise<SkillSummary>;
+  /** 仅进程内批量启停。按输入顺序返回失败项，调用方在整批结束后重新读取列表。 */
+  setEnabledBatch(changes: readonly { id: string; enabled: boolean }[]): Promise<{ id: string; message: string }[]>;
   moveToTrash(id: string, opts: MoveToTrashOptions): Promise<TrashItem>;
   rootPath(rootId: RootId, opts: { workspace?: string }): string | undefined;
   /** 查看：SKILL.md 原文 + 目录文件清单 */

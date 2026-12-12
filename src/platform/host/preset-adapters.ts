@@ -44,10 +44,15 @@ export function createSkillPresetAdapter(skills: SkillsLocalApi): PresetCategory
   };
   return {
     list,
-    apply: (enabledIds) =>
-      applyItems(list(), enabledIds, async (id, enabled) => {
-        await skills.setEnabled(id, enabled, {});
-      }),
+    async apply(enabledIds) {
+      const enabled = new Set(enabledIds);
+      const items = (await list()).filter((item) => item.enabled !== enabled.has(item.id));
+      if (items.length === 0) return [];
+      const changes = items.map(({ id }) => ({ id, enabled: enabled.has(id) }));
+      const failures = await skills.setEnabledBatch(changes);
+      const labels = new Map(items.map((item) => [item.id, item.label]));
+      return failures.map(({ id, message }) => ({ id, label: labels.get(id) ?? id, message }));
+    },
   };
 }
 

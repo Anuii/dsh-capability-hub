@@ -185,6 +185,8 @@ export interface SourceStore {
   list(): Promise<SourceEntry[]>;
   /** 按技能位置读一条 */
   get(location: SkillLocation, skillName?: string): Promise<SourceRecord | undefined>;
+  /** 一次批量操作内按需读取 lock 和 sources，各读一次。 */
+  reader(): SourceStore["get"];
   /** 写入/覆盖一条来源（lock 或 hub，取决于 rootId） */
   upsert(location: SkillLocation, entry: SourceEntry, skillName?: string): Promise<SourceEntry>;
   /** 删除一条来源；返回是否真的删掉了 */
@@ -221,19 +223,41 @@ function parentDirOfSkillPath(skillPath: unknown): string | undefined {
  * 找不到返回 undefined（调用方按「没有来源记录」处理）。
  * 两个键清洗后同名时取第一个命中（真实 lock 里不会出现，且总比找不到好）。
  */
-function findLockKey(lock: SkillLockFile, names: (string | undefined)[], dirName: string): string | undefined {
+function findLockKey(
+  lock: SkillLockFile,
+  names: (string | undefined)[],
+  dirName: string,
+  index: LockIndex = {},
+): string | undefined {
   for (const raw of names) {
     const name = raw?.trim();
     if (name !== undefined && name !== "" && Object.prototype.hasOwnProperty.call(lock.skills, name)) return name;
   }
-  const keys = Object.keys(lock.skills);
   const lower = (dirName ?? "").trim().toLowerCase();
   if (lower !== "") {
-    const byKey = keys.find((k) => sanitizeName(k).toLowerCase() === lower);
+    if (!index.byName) {
+      index.byName = new Map();
+      for (const key of Object.keys(lock.skills)) {
+        const name = sanitizeName(key).toLowerCase();
+        if (!index.byName.has(name)) index.byName.set(name, key);
+      }
+    }
+    const byKey = index.byName.get(lower);
     if (byKey !== undefined) return byKey;
   }
-  const viaPath = keys.filter((k) => parentDirOfSkillPath(lock.skills[k]?.skillPath) === lower);
-  return viaPath.length === 1 ? viaPath[0] : undefined;
+  if (!index.byPath) {
+    index.byPath = new Map();
+    for (const [key, value] of Object.entries(lock.skills)) {
+      const parent = parentDirOfSkillPath(value?.skillPath);
+      if (parent !== undefined) index.byPath.set(parent, index.byPath.has(parent) ? undefined : key);
+    }
+  }
+  return index.byPath.get(lower);
+}
+
+interface LockIndex {
+  byName?: Map<string, string>;
+  byPath?: Map<string, string | undefined>;
 }
 
 export function createSourceStore(ctx: HubContext): SourceStore {
@@ -243,19 +267,24 @@ export function createSourceStore(ctx: HubContext): SourceStore {
     return readSkillLockRaw(ctx);
   }
 
-  async function get(location: SkillLocation, skillName?: string): Promise<SourceRecord | undefined> {
-    if (useSkillLock(location.rootId)) {
-      const lock = await readLock();
-      const key = findLockKey(lock, [skillName, location.dirName], location.dirName);
-      if (key === undefined) return undefined;
-      const entry = lock.skills[key];
-      if (!entry) return undefined;
-      return { entry: lockEntryToSourceEntry(key, entry), lockName: key, present: true };
-    }
-    const file = await readSourcesRaw(ctx);
-    const stored = file.entries[sourcesKey(location)];
-    if (!stored) return undefined;
-    return { entry: hubEntryToSourceEntry(stored), present: true };
+  function reader(): SourceStore["get"] {
+    let lockFile: Promise<SkillLockFile> | undefined;
+    let hubFile: Promise<HubStoreFile> | undefined;
+    const index: LockIndex = {};
+    return async (location, skillName) => {
+      if (useSkillLock(location.rootId)) {
+        const lock = await (lockFile ??= readLock());
+        const key = findLockKey(lock, [skillName, location.dirName], location.dirName, index);
+        if (key === undefined) return undefined;
+        const entry = lock.skills[key];
+        if (!entry) return undefined;
+        return { entry: lockEntryToSourceEntry(key, entry), lockName: key, present: true };
+      }
+      const file = await (hubFile ??= readSourcesRaw(ctx));
+      const stored = file.entries[sourcesKey(location)];
+      if (!stored) return undefined;
+      return { entry: hubEntryToSourceEntry(stored), present: true };
+    };
   }
 
   async function list(): Promise<SourceEntry[]> {
@@ -370,7 +399,7 @@ export function createSourceStore(ctx: HubContext): SourceStore {
     },
   };
 
-  return { ctx, list, get, upsert, remove, stash };
+  return { ctx, list, reader, get: (location, name) => reader()(location, name), upsert, remove, stash };
 }
 
 /** 计算「本地目录当前哈希」（登记来源时用，与 npx skills 语义一致）。 */

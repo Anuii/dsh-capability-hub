@@ -9,19 +9,22 @@ import fs from "node:fs/promises";
 import { statSync } from "node:fs";
 import path from "node:path";
 import { badRequest, conflict, internal, notFound, readOnly } from "../../shared/errors.ts";
-import { isDirectory, readFileText, statOrUndefined, walkEntries } from "./fsx.ts";
+import { isDirectory, readFileBytes, readFileText, statOrUndefined, walkEntries } from "./fsx.ts";
+import { errorText } from "../../shared/error-text.ts";
 import { atomicWriteFile, removePath } from "../../shared/node/fsx.ts";
+import { mapLimited } from "../../shared/node/map-limited.ts";
 import { createFrontmatter, type Frontmatter } from "./frontmatter/index.ts";
 import type { YamlLib } from "../contract/yaml.ts";
 import {
   applyShadowing,
-  isSafeDirName,
+  createSkillAnalyzer,
   newScanEnv,
   parseSkillId,
   resolveRoots,
   rootSpecOf,
   scanRoots,
-  skillId,
+  summarize,
+  indexCandidates,
   toRootInfos,
   type RootSpec,
   type ScanEnv,
@@ -34,6 +37,7 @@ import type {
   ListResult,
   LockStash,
   MoveToTrashOptions,
+  SkillsLocalApi,
   SkillSummary,
   SkillView,
   SkillViewFile,
@@ -54,8 +58,10 @@ interface Snapshot {
 
 export interface SkillsLocalImpl {
   list(opts?: { workspace?: string }): Promise<ListResult>;
+  listIds: SkillsLocalApi["listIds"];
   get(id: string, opts?: { workspace?: string }): Promise<SkillSummary | undefined>;
   setEnabled(id: string, enabled: boolean, opts?: { workspace?: string }): Promise<SkillSummary>;
+  setEnabledBatch: SkillsLocalApi["setEnabledBatch"];
   moveToTrash(id: string, opts: MoveToTrashOptions): Promise<TrashItem>;
   rootPath(rootId: string, opts?: { workspace?: string }): string | undefined;
   view(id: string, opts?: { workspace?: string }): Promise<SkillView>;
@@ -122,19 +128,24 @@ export interface SkillsLocalDeps {
 
 export function createSkillsLocalImpl(ctx: HubContext, deps: SkillsLocalDeps): SkillsLocalImpl {
   const frontmatter = createFrontmatter(deps.yaml);
+  const analyze = createSkillAnalyzer(frontmatter);
   const trash = new TrashStore(ctx.hubHome);
   let lockStash: LockStash | undefined;
+  const pendingLists = new Map<string | undefined, Promise<ListResult>>();
 
-  async function snapshot(workspace: string | undefined, extraSpecs: RootSpec[] = []): Promise<Snapshot> {
+  async function snapshot(
+    workspace: string | undefined,
+    options: { extraSpec?: RootSpec; until?: string } = {},
+  ): Promise<Snapshot> {
     const specs = await resolveRoots(ctx, workspace);
-    for (const extra of extraSpecs) {
-      if (!specs.some((s) => s.rootId === extra.rootId)) specs.push(extra);
-    }
-    const env = newScanEnv(frontmatter);
-    const scanned = await scanRoots(specs, env);
+    const extra = options.extraSpec;
+    if (extra && !specs.some((s) => s.rootId === extra.rootId)) specs.push(extra);
+    const env = newScanEnv(analyze);
+    const scanned = await scanRoots(specs, env, options.until === undefined ? undefined : parseSkillId(options.until));
     const skills: SkillSummary[] = [];
     for (const root of scanned) skills.push(...root.skills);
     applyShadowing(skills, specs);
+    if (options.until !== undefined) return { specs, scanned, env, skills, warnings: [] };
     const warnings = await collectWarnings({
       ctx,
       specs,
@@ -175,32 +186,85 @@ export function createSkillsLocalImpl(ctx: HubContext, deps: SkillsLocalDeps): S
     );
   }
 
+  async function prepareEdits(ids: string[], workspace?: string) {
+    const env = newScanEnv(analyze);
+    const targets = await indexCandidates(await resolveRoots(ctx, workspace), env, new Set(ids));
+    async function readTarget(id: string) {
+      if (!parseSkillId(id)) throw badRequest("技能 id 格式非法（应为「rootId:目录名」）：" + id);
+      const target = targets.get(id);
+      if (!target) throw notFound("找不到技能：" + id);
+      const { spec, candidate } = target;
+      // 只复用目录枚举。每项轮到写入时才读，体检和改写使用同一份最新字节。
+      const read = await readFileBytes(candidate.file);
+      const skill = await summarize(spec, candidate, env, read);
+      assertWritable(spec, skill);
+      return { skill, spec, candidate, read };
+    }
+    async function toggle(id: string, enabled: boolean) {
+      const { skill, candidate, read } = await readTarget(id);
+      // 错误文案也包含同名遮蔽等跨目录诊断，仅在确实无法改写时才需要全量体检。
+      if (!skill.format.safeToToggle) {
+        const current = await api.get(id, { workspace });
+        assertToggleSafe(current && !current.format.safeToToggle ? current : skill);
+      }
+      if (!read) throw notFound("读不到技能文件：" + candidate.file);
+      const result = frontmatter.rewriteDisableModelInvocation(read.buffer, enabled);
+      if (!result.ok) throw conflict("无法改写该技能：" + (result.reason ?? "未知原因"));
+      if (result.changed) await atomicWriteFile(candidate.file, result.content);
+    }
+    return { targets, readTarget, toggle };
+  }
+
   const api: SkillsLocalImpl = {
     async list(opts = {}) {
-      const snap = await snapshot(opts.workspace);
-      return { roots: toRootInfos(snap.scanned), skills: snap.skills, warnings: snap.warnings };
+      // 同一轮打开技能和预设页时可共用尚未开始的扫描。开始读盘前就移出队列，
+      // 后到的刷新不会等到旧快照，调用方之间也不共享可变的诊断数组。
+      const { workspace } = opts;
+      const pending = pendingLists.get(workspace);
+      if (pending) return structuredClone(await pending);
+      const result = new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+        pendingLists.delete(workspace);
+        const snap = await snapshot(workspace);
+        return { roots: toRootInfos(snap.scanned), skills: snap.skills, warnings: snap.warnings };
+      });
+      pendingLists.set(workspace, result);
+      return result;
+    },
+
+    async listIds(opts) {
+      const candidates = await indexCandidates(await resolveRoots(ctx, opts.workspace), newScanEnv(analyze));
+      return new Set(candidates.keys());
     },
 
     async get(id, opts = {}) {
-      const snap = await snapshot(opts.workspace);
+      const snap = await snapshot(opts.workspace, { until: id });
       return snap.skills.find((s) => s.id === id);
     },
 
     async setEnabled(id, enabled, opts = {}) {
-      const snap = await snapshot(opts.workspace);
-      const { skill, spec } = await locate(id, snap);
-      assertWritable(spec, skill);
-      assertToggleSafe(skill);
-      const file = snap.env.skillFiles.get(id);
-      if (file === undefined) throw internal("内部错误：未记录技能文件路径。");
-      const read = await readFileText(file);
-      if (read === undefined) throw notFound("读不到技能文件：" + file);
-      const result = frontmatter.rewriteDisableModelInvocation(read.buffer, enabled);
-      if (!result.ok) throw conflict("无法改写该技能：" + (result.reason ?? "未知原因"));
-      if (result.changed) await atomicWriteFile(file, result.content);
+      const { toggle } = await prepareEdits([id], opts.workspace);
+      await toggle(id, enabled);
       const after = await api.get(id, opts);
       if (after === undefined) throw internal("改写完成但重新扫描时找不到该技能：" + id);
       return after;
+    },
+
+    async setEnabledBatch(changes) {
+      const { targets, toggle } = await prepareEdits(changes.map(({ id }) => id));
+      // 同一文件可能经目录联接、符号链接或重复 id 出现多次。无法确认互相独立时保持串行。
+      const paths = await mapLimited([...targets.values()], 8, async ({ candidate }) => {
+        const file = await fs.realpath(candidate.file).catch(() => undefined);
+        return process.platform === "win32" ? file?.toLowerCase() : file;
+      });
+      const independent = !paths.includes(undefined) && new Set(paths).size === changes.length;
+      const results = await mapLimited(changes, independent ? 8 : 1, async ({ id, enabled }) => {
+        try {
+          await toggle(id, enabled);
+        } catch (error) {
+          return { id, message: errorText(error) };
+        }
+      });
+      return results.filter((item) => item !== undefined);
     },
 
     async moveToTrash(id, opts) {
@@ -209,9 +273,8 @@ export function createSkillsLocalImpl(ctx: HubContext, deps: SkillsLocalDeps): S
       if (reason === undefined || !REASONS.has(reason)) {
         throw badRequest("reason 必须是 delete / update / replace 之一。");
       }
-      const snap = await snapshot(workspace);
-      const { skill, spec } = await locate(id, snap);
-      assertWritable(spec, skill);
+      const { readTarget } = await prepareEdits([id], workspace);
+      const { skill, spec } = await readTarget(id);
       const source = skill.path;
       assertTrashTargetInsideRoot(source, spec.path, "删除");
       const kind: "dir" | "file" = (await isDirectory(source)) ? "dir" : "file";
@@ -267,7 +330,7 @@ export function createSkillsLocalImpl(ctx: HubContext, deps: SkillsLocalDeps): S
     },
 
     async view(id, opts = {}) {
-      const snap = await snapshot(opts.workspace);
+      const snap = await snapshot(opts.workspace, { until: id });
       const { skill } = await locate(id, snap);
       const file = snap.env.skillFiles.get(id);
       if (file === undefined) throw internal("内部错误：未记录技能文件路径。");
@@ -357,7 +420,7 @@ export function createSkillsLocalImpl(ctx: HubContext, deps: SkillsLocalDeps): S
         await lockStash.put({ rootId: meta.rootId, dirName: meta.dirName, path: target }, meta.lockEntry);
       }
 
-      const snap = await snapshot(opts?.workspace, extraSpec === undefined ? [] : [extraSpec]);
+      const snap = await snapshot(opts?.workspace, { extraSpec, until: meta.skillId });
       const restored = snap.skills.find((s) => s.id === meta.skillId);
       if (restored === undefined) {
         throw internal("内容已恢复到 " + target + "，但重新扫描时未能识别为技能；请刷新页面查看。");

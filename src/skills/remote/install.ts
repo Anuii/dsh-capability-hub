@@ -29,6 +29,7 @@ import { skillDirOf, skillMdPathOf } from "./sourceurl.ts";
 import { assertRepoShape } from "./repos.ts";
 import { badRequest, conflict, notFound, validation } from "../../shared/errors.ts";
 import { localFolderHash, type SourceStore } from "./lockstore.ts";
+import type { SkillSummary } from "../contract/local.ts";
 import { FLAT_SKILL_UNSUPPORTED_MESSAGE, isFlatSkill } from "./skillshape.ts";
 import type { GitHubClient } from "./github.ts";
 import type { SkillsLocalPort } from "./types.ts";
@@ -298,16 +299,11 @@ export interface LocatedSkill {
 }
 
 export async function locateSkill(
-  deps: { skills: SkillsLocalPort; sources: SourceStore },
-  id: string,
-  workspace?: string,
+  skill: SkillSummary | undefined,
+  getSource: SourceStore["get"],
 ): Promise<LocatedSkill | undefined> {
-  const skill = await deps.skills.get(id, { workspace });
   if (skill === undefined) return undefined;
-  const record = await deps.sources.get(
-    { rootId: skill.rootId, dirName: skill.dirName, path: skill.path },
-    skill.name ?? skill.dirName,
-  );
+  const record = await getSource(skill, skill.name ?? skill.dirName);
   const located: LocatedSkill = {
     id: skill.id,
     rootId: skill.rootId,

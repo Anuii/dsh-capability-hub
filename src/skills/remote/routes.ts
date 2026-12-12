@@ -90,10 +90,8 @@ export function createSkillsRemoteRoutes(deps: RoutesDeps): Record<string, Route
 
   routes["GET skills/sources"] = async (req) => {
     const workspace = req.query["workspace"];
-    const entries = await sources.list();
-    const listed = await skills.list(workspace !== undefined ? { workspace } : {});
+    const [entries, ids] = await Promise.all([sources.list(), skills.listIds({ workspace })]);
     // 把 lock 条目里没有对应技能目录的悬空条目也标出来（UI 需要提示）
-    const ids = new Set(listed.skills.map((s) => s.id));
     return {
       entries: entries.map((entry) => ({
         ...entry,

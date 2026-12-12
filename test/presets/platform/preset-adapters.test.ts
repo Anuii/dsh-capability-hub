@@ -50,11 +50,9 @@ test("技能适配器只管理可安全改写的用户根，排除内置、项�
   const changed: string[] = [];
   const api = {
     list: async () => ({ skills, roots: [], warnings: [] }),
-    setEnabled: async (id: string, enabled: boolean) => {
-      changed.push(id + ":" + String(enabled));
-      const found = skills.find((item) => item.id === id);
-      if (found) found.modelInvocationDisabled = !enabled;
-      return found;
+    setEnabledBatch: async (changes: { id: string; enabled: boolean }[]) => {
+      for (const { id, enabled } of changes) changed.push(id + ":" + String(enabled));
+      return [];
     },
   } as unknown as SkillsLocalApi;
   const adapter = createSkillPresetAdapter(api);
@@ -64,6 +62,24 @@ test("技能适配器只管理可安全改写的用户根，排除内置、项�
   );
   await adapter.apply(["user-agents:a"]);
   assert.deepEqual(changed, ["user-dsh:b:false"]);
+});
+
+test("预设只提交变化的技能，保留失败项原始名称和明细", async () => {
+  const skills = ["a", "b", "c"].map((key) => ({
+    ...skill("user-agents:" + key, "user-agents", true, true),
+    name: key,
+  }));
+  const adapter = createSkillPresetAdapter({
+    list: async () => ({ skills, roots: [], warnings: [] }),
+    setEnabledBatch: async (changes: { id: string; enabled: boolean }[]) => {
+      assert.deepEqual(changes, [
+        { id: "user-agents:a", enabled: false },
+        { id: "user-agents:c", enabled: false },
+      ]);
+      return [{ id: "user-agents:c", message: "已移走" }];
+    },
+  } as unknown as SkillsLocalApi);
+  assert.deepEqual(await adapter.apply(["user-agents:b"]), [{ id: "user-agents:c", label: "c", message: "已移走" }]);
 });
 
 test("MCP 适配器一次保存全部启停，保留秘密字段和其他配置", async () => {

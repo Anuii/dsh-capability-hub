@@ -8,20 +8,7 @@
  * 每个仓库下又有一批 raw 文件，必须共用一个闸门，否则上限会被乘开（4 组 × 每组 12 个）。
  */
 
-/** 并发上限内依次跑完（limit 至少按 1 算；items 为空时直接返回空数组）。 */
-export async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  async function worker(): Promise<void> {
-    while (next < items.length) {
-      const index = next++;
-      out[index] = await run(items[index]!);
-    }
-  }
-  const workers = Math.min(Math.max(limit, 1), items.length);
-  await Promise.all(Array.from({ length: workers }, () => worker()));
-  return out;
-}
+export { mapLimited } from "../../shared/node/map-limited.ts";
 
 /** 一次操作共用的并发闸门：同一时刻最多有 limit 个 run 在飞。 */
 export type Limiter = <R>(run: () => Promise<R>) => Promise<R>;

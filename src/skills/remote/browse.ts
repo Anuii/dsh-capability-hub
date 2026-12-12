@@ -7,6 +7,7 @@
  */
 
 import { filesUnderDirectory } from "./tar.ts";
+import { indexDirectoryFiles } from "./directory-index.ts";
 import { rootSkillFiles, sanitizeName } from "./rootskill.ts";
 import { safeRelativePath, safeSegmentName } from "./safepath.ts";
 import type { SkillMetaReader } from "./skill-meta.ts";
@@ -60,30 +61,30 @@ export async function scanRepoSkills(
   const prefix = options.subPath ? `${options.subPath.replace(/\/+$/, "")}/` : "";
 
   const skillMdPaths = entries.filter((e) => e.type === "file" && /(^|\/)SKILL\.md$/i.test(e.path)).map((e) => e.path);
-
+  // 祖先可能在子路径筛选范围之外，所以先建索引再筛选。
+  const markers = new Set(skillMdPaths.map((p) => p.toLowerCase()));
   const candidates = skillMdPaths
-    .filter((p) => (prefix === "" ? true : p.startsWith(prefix)))
-    .filter((p) => p.split("/").length <= MAX_DEPTH)
-    .filter((p) =>
-      p
-        .split("/")
-        .slice(0, -1)
-        .every((part) => !BROWSE_SKIP_DIRS.has(part)),
-    )
     .filter((p) => {
-      // 祖先目录若已有 SKILL.md，则不再向下（与 npx skills 的「不下探」一致）
+      if (!p.startsWith(prefix)) return false;
       const dirs = p.split("/").slice(0, -1);
+      if (dirs.length >= MAX_DEPTH || dirs.some((part) => BROWSE_SKIP_DIRS.has(part))) return false;
       return !dirs.slice(0, -1).some((_, i) => {
         const ancestor = dirs.slice(0, i + 1).join("/");
-        return entries.some((e) => e.type === "file" && e.path.toLowerCase() === `${ancestor}/skill.md`.toLowerCase());
+        return markers.has(`${ancestor}/skill.md`.toLowerCase());
       });
-    });
+    })
+    .sort()
+    .map(skillDirOf);
+  const byDir = indexDirectoryFiles(
+    candidates.map(({ dirPath }) => dirPath),
+    entries,
+    (e) => e.type === "file",
+  );
 
   const skills: DiscoverySkill[] = [];
   const seenDirs = new Set<string>();
   const repoBase = options.repo.split("/").pop() ?? options.repo;
-  for (const skillPath of candidates.sort()) {
-    const parsed = skillDirOf(skillPath);
+  for (const parsed of candidates) {
     const dirPath = parsed.dirPath;
     // 根级 SKILL.md（dirPath === ''）也是一个技能，目录名回退成仓库名
     const dirName = parsed.dirName === "" ? repoBase : parsed.dirName;
@@ -95,7 +96,7 @@ export async function scanRepoSkills(
     if (dirPath !== "") safeRelativePath(dirPath, "上游仓库里的技能目录路径");
     // FIX-7：根级技能（dirPath === ''）的内容选择与安装端同一套判据（排除 .github/.git 等
     // 仓库元数据目录），保证「浏览列得出」与「装得进、装出来的东西一样」。
-    const files = dirPath === "" ? rootSkillFiles(entries) : filesUnderDirectory(entries, dirPath);
+    const files = dirPath === "" ? rootSkillFiles(entries) : filesUnderDirectory(byDir.get(dirPath)!, dirPath);
     const skillMd =
       files.find((f) => f.rel.toLowerCase() === "skill.md") ?? files.find((f) => /^SKILL\.md$/i.test(f.rel));
     const fm = skillMd ? meta(skillMd.data.toString("utf8")) : {};

@@ -48,6 +48,7 @@ test("list：只读根 / 不存在根 / .system 跳过 / 优先级与跨根遮�
     const ctx = makeCtx(area, { customSkillDirs: [customDir], bundledSkillDir: bundled });
     const impl = createSkillsLocalImpl(ctx, LOCAL_DEPS);
     const result = await impl.list({ workspace: area.workspace });
+    assert.deepEqual(await impl.listIds({ workspace: area.workspace }), new Set(result.skills.map((s) => s.id)));
 
     const byId = new Map(result.skills.map((s) => [s.id, s]));
     assert.equal(byId.has("user-agents:alpha"), true);
@@ -140,6 +141,108 @@ test("get：非法 id / 不存在的 id", async () => {
     assert.equal((await impl.get("user-agents:alpha", {}))?.dirName, "alpha");
     assert.equal(await impl.get("user-agents:nope", {}), undefined);
     assert.equal(await impl.get("nocolon", {}), undefined);
+  });
+});
+
+test("同时打开的列表独立且工作区隔离，查看任意位置的遮蔽结论与完整列表相同", async () => {
+  await withArea("parallel-list", async (area) => {
+    const project = path.join(area.workspace, ".agents", "skills");
+    await writeSkill(project, "project", skillMd("shared", "项目优先"));
+    const root = agentsRoot(area);
+    for (const dir of ["alpha", "beta", "gamma"]) await writeSkill(root, dir, skillMd("shared", dir));
+    const impl = createSkillsLocalImpl(makeCtx(area), LOCAL_DEPS);
+    const workspace = { workspace: area.workspace };
+    const [first, second, scoped] = await Promise.all([impl.list(), impl.list(), impl.list(workspace)]);
+    assert.deepEqual(first, second);
+    first.skills[0]!.format.safeToToggle = false;
+    assert.equal(second.skills[0]!.format.safeToToggle, true);
+    assert.equal(second.skills[1]!.shadowedBy, "user-agents:alpha");
+    assert.equal(scoped.skills[1]!.shadowedBy, "project-agents:project");
+    for (const item of second.skills) assert.deepEqual((await impl.view(item.id)).skill, item);
+    for (const item of scoped.skills) assert.deepEqual(await impl.get(item.id, workspace), item);
+  });
+});
+
+test("重复扫描按内容复用解析，重新判定遮蔽，外部等长改写即使还原时间也能看见", async () => {
+  await withArea("scan-fresh", async (area) => {
+    const dir = await writeSkill(agentsRoot(area), "demo", skillMd("demo", "old", ["license: MIT"]));
+    const file = path.join(dir, "SKILL.md");
+    const time = new Date("2026-01-01T00:00:00Z");
+    await fs.utimes(file, time, time);
+    const impl = createSkillsLocalImpl(makeCtx(area), LOCAL_DEPS);
+    const first = (await impl.get("user-agents:demo"))!;
+    first.format.safeToToggle = false;
+    first.extraKeys.length = 0;
+    first.diagnostics[0]!.message = "修改过的副本";
+    await writeSkill(dshSkillsRoot(area), "other", skillMd("demo", "other"));
+    const shadowed = (await impl.get("user-agents:demo"))!;
+    assert.equal(shadowed.shadowedBy, "user-dsh:other");
+    assert.equal(shadowed.format.safeToToggle, true);
+    assert.deepEqual(shadowed.extraKeys, ["license"]);
+    assert.notEqual(shadowed.diagnostics[0]!.message, "修改过的副本");
+    await writeSkill(dshSkillsRoot(area), "other", skillMd("other", "other"));
+    const visible = (await impl.get("user-agents:demo"))!;
+    assert.equal(visible.modelVisible, true);
+    assert.ok(!visible.diagnostics.some((d) => d.code === "SHADOWED_BY_HIGHER_PRIORITY"));
+    await fs.writeFile(file, skillMd("demo", "new", ["license: MIT"]));
+    await fs.utimes(file, time, time);
+    const changed = (await impl.get("user-agents:demo"))!;
+    assert.equal(changed.mtimeMs, first.mtimeMs);
+    assert.equal(changed.description, "new");
+  });
+});
+
+test("批量启停保留原始字节和失败顺序，拒绝越界、只读、隐藏和不能安全改写的条目", async () => {
+  await withArea("batch-guard", async (area) => {
+    const text = skillMd("demo", "说明", ["disable-model-invocation: false # 保留"], "\r\n");
+    const dir = await writeSkill(agentsRoot(area), "demo", text);
+    const flat = path.join(agentsRoot(area), "flat.md");
+    await fs.writeFile(flat, text);
+    const hidden = await writeSkill(dshSkillsRoot(area), ".system", text);
+    const bundled = await writeSkill(area.workspace, "demo", text);
+    const unsafe = await writeSkill(agentsRoot(area), "unsafe", "\ufeff" + text);
+    const { api } = createSkillsLocalModule(makeCtx(area, { bundledSkillDir: area.workspace }), LOCAL_DEPS);
+    const ids = [
+      "user-agents:../demo",
+      "user-agents:demo",
+      "user-dsh:.system",
+      "user-agents:unsafe",
+      "bundled:demo",
+      "user-agents:flat.md",
+    ];
+    const failures = await api.setEnabledBatch(ids.map((id) => ({ id, enabled: false })));
+    assert.deepEqual(
+      failures.map((item) => item.id),
+      [ids[0], ids[2], ids[3], ids[4]],
+    );
+    assert.match(failures[2]!.message, /BOM/);
+    assert.match(failures[3]!.message, /只读/);
+    for (const file of [path.join(dir, "SKILL.md"), flat]) {
+      assert.equal(await fs.readFile(file, "utf8"), text.replace("false", "true"));
+    }
+    for (const folder of [hidden, bundled, unsafe]) {
+      assert.equal(
+        await fs.readFile(path.join(folder, "SKILL.md"), "utf8"),
+        folder === unsafe ? "\ufeff" + text : text,
+      );
+    }
+  });
+});
+
+test("批量启停遇到同一文件的两个目录名，按给定顺序读取并改写", async () => {
+  await withArea("batch-alias", async (area) => {
+    const dir = await writeSkill(agentsRoot(area), "demo", skillMd("demo", "原文"));
+    await fs.symlink(dir, path.join(agentsRoot(area), "alias"), process.platform === "win32" ? "junction" : "dir");
+    const impl = createSkillsLocalImpl(makeCtx(area), LOCAL_DEPS);
+    const failures = await impl.setEnabledBatch([
+      { id: "user-agents:demo", enabled: false },
+      { id: "user-agents:alias", enabled: true },
+    ]);
+    assert.deepEqual(failures, []);
+    assert.equal(
+      await fs.readFile(path.join(dir, "SKILL.md"), "utf8"),
+      skillMd("demo", "原文", ["disable-model-invocation: false"]),
+    );
   });
 });
 

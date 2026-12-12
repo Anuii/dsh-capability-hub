@@ -77,8 +77,10 @@ export function createSkillsLocalModule(ctx: HubContext, deps: SkillsLocalDeps):
 
   const api: SkillsLocalApi = {
     list: (opts) => impl.list(opts),
+    listIds: (opts) => impl.listIds(opts),
     get: (id, opts) => impl.get(id, opts),
     setEnabled: (id, enabled, opts) => impl.setEnabled(id, enabled, opts),
+    setEnabledBatch: (changes) => impl.setEnabledBatch(changes),
     moveToTrash: (id, opts) => impl.moveToTrash(id, opts),
     rootPath: (rootId, opts) => impl.rootPath(rootId, opts),
     view: (id, opts) => impl.view(id, opts),

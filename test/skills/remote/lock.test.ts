@@ -41,6 +41,29 @@ async function setup(lock: unknown = SAMPLE_LOCK) {
   return { home, hubHome, ctx, sources: createSourceStore(ctx) };
 }
 
+test("批量反查按名称、清洗后的首个键、唯一父目录依次匹配，下次操作重新读盘", async () => {
+  const entry = (dir: string) => ({ ...SAMPLE_LOCK.skills.grilling, skillPath: "skills/" + dir + "/SKILL.md" });
+  const { ctx, sources } = await setup({
+    version: 3,
+    skills: {
+      "A B": entry("duplicate"),
+      "A+B": entry("duplicate"),
+      another: entry("moved"),
+    },
+  });
+  const location = (dirName: string) => ({ rootId: "user-agents", dirName, path: dirName });
+  const read = sources.reader();
+  assert.equal((await read(location("a-b"), "A+B"))?.lockName, "A+B");
+  assert.equal((await read(location("a-b")))?.lockName, "A B");
+  assert.equal(await read(location("duplicate")), undefined);
+  assert.equal((await read(location("moved")))?.lockName, "another");
+  await fs.writeFile(lockFilePath(ctx), JSON.stringify(SAMPLE_LOCK));
+  assert.equal((await read(location("moved")))?.lockName, "another");
+  const next = sources.reader();
+  assert.equal(await next(location("moved")), undefined);
+  assert.equal((await next(location("retro")))?.lockName, "retro");
+});
+
 test("读-改-写：只动被修改的条目，其余条目与未知字段逐字节语义不变", async () => {
   const { home, ctx, sources } = await setup();
   const before = JSON.parse(await fs.readFile(path.join(home, ".agents", ".skill-lock.json"), "utf8"));

@@ -10,12 +10,14 @@
  */
 
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Diagnostic, RootId, RootInfo, SkillSummary } from "../contract/local.ts";
 import type { HubContext } from "../../platform/contract/host.ts";
 import type { Frontmatter } from "./frontmatter/index.ts";
-import { isDirectory, readFileText, statOrUndefined } from "./fsx.ts";
+import { isDirectory, readFileBytes, statOrUndefined } from "./fsx.ts";
 import { pathExists } from "../../shared/node/fsx.ts";
+import { mapLimited } from "../../shared/node/map-limited.ts";
 
 export interface RootSpec {
   rootId: RootId;
@@ -130,11 +132,52 @@ export interface ScanEnv {
   /** skillId -> 该技能的文件形态 */
   skillKinds: Map<string, "dir" | "file">;
   /** frontmatter 的判断（用 DSH 自带的 yaml 库） */
-  frontmatter: Frontmatter;
+  analyze: ReturnType<typeof createSkillAnalyzer>;
 }
 
-export function newScanEnv(frontmatter: Frontmatter): ScanEnv {
-  return { linkedRoots: new Set(), linkedSkills: new Map(), skillFiles: new Map(), skillKinds: new Map(), frontmatter };
+export function newScanEnv(analyze: ScanEnv["analyze"]): ScanEnv {
+  return { linkedRoots: new Set(), linkedSkills: new Map(), skillFiles: new Map(), skillKinds: new Map(), analyze };
+}
+
+type Analysis = Pick<
+  SkillSummary,
+  | "name"
+  | "description"
+  | "modelInvocationDisabled"
+  | "userInvocable"
+  | "loadable"
+  | "diagnostics"
+  | "format"
+  | "extraKeys"
+>;
+
+/**
+ * 列表、详情、发现与预设都要体检同一批文件。每次读实际字节，按内容复用纯解析结果，
+ * 不依赖 mtime，也不保存正文、YAML 语法树或上一次扫描的遮蔽和链接状态。
+ */
+export function createSkillAnalyzer(frontmatter: Frontmatter) {
+  const cache = new Map<string, Analysis>();
+  return (buffer: Buffer): Analysis => {
+    const key = buffer.length <= 64 * 1024 ? createHash("sha256").update(buffer).digest("hex") : undefined;
+    const prior = key && cache.get(key);
+    if (prior) return prior;
+    const result = frontmatter.evaluate(buffer);
+    const analysis: Analysis = {
+      name: result.name,
+      description: result.description,
+      modelInvocationDisabled: result.modelInvocationDisabled,
+      userInvocable: result.userInvocable,
+      loadable: result.loadable,
+      diagnostics: result.diagnostics,
+      format: { eol: result.doc?.eol ?? "lf", bom: result.doc?.bom ?? false, safeToToggle: result.safeToToggle },
+      extraKeys: result.extraKeys,
+    };
+    if (key !== undefined) {
+      if (cache.size >= 512) cache.delete(cache.keys().next().value!);
+      cache.set(key, analysis);
+    }
+    return analysis;
+  };
 }
 
 interface Candidate {
@@ -149,9 +192,12 @@ interface Candidate {
   isFlatFile: boolean;
 }
 
-async function readCandidates(spec: RootSpec, problems: string[], env: ScanEnv): Promise<Candidate[]> {
-  const rootStat = await statOrUndefined(spec.path);
-  if (rootStat === undefined || !rootStat.isDirectory()) return [];
+async function readCandidates(
+  spec: RootSpec,
+  problems: string[],
+  env: ScanEnv,
+  ids?: ReadonlySet<string>,
+): Promise<Candidate[]> {
   const rootLink = await fs.lstat(spec.path).catch(() => undefined);
   if (rootLink !== undefined && rootLink.isSymbolicLink()) env.linkedRoots.add(spec.rootId);
 
@@ -162,25 +208,24 @@ async function readCandidates(spec: RootSpec, problems: string[], env: ScanEnv):
     problems.push("技能根「" + spec.path + "」无法读取：" + String((error as Error).message));
     return [];
   }
-  entries.sort((a, b) => a.name.localeCompare(b.name));
+  if (!ids) entries.sort((a, b) => a.name.localeCompare(b.name));
 
   const candidates: Candidate[] = [];
   for (const entry of entries) {
     if (spec.rootId === USER_DSH_ROOT && entry.name === ".system") continue;
+    if (ids && !ids.has(skillId(spec.rootId, entry.name))) continue;
     const abs = path.join(spec.path, entry.name);
     const linkStat = entry.isSymbolicLink() ? await statOrUndefined(abs) : undefined;
     const isDir = entry.isDirectory() || (linkStat?.isDirectory() ?? false);
     const isFile = entry.isFile() || (linkStat?.isFile() ?? false);
     if (isDir) {
       const file = path.join(abs, "SKILL.md");
-      const fileStat = await statOrUndefined(file);
-      if (fileStat === undefined || !fileStat.isFile()) {
-        // 隐藏目录（如 .trash）没有 SKILL.md 时不列出来，避免噪音
-        if (entry.name.startsWith(".")) continue;
-        candidates.push({ dirName: entry.name, path: abs, file, isFlatFile: false });
-        continue;
+      // 普通目录无论有没有 SKILL.md 都要体检，只对影响筛选和链接诊断的条目额外 stat。
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) {
+        const hasFile = (await statOrUndefined(file))?.isFile();
+        if (!hasFile && entry.name.startsWith(".")) continue;
+        if (hasFile && entry.isSymbolicLink()) env.linkedSkills.set(skillId(spec.rootId, entry.name), abs);
       }
-      if (entry.isSymbolicLink()) env.linkedSkills.set(skillId(spec.rootId, entry.name), abs);
       candidates.push({ dirName: entry.name, path: abs, file, isFlatFile: false });
       continue;
     }
@@ -194,11 +239,28 @@ async function readCandidates(spec: RootSpec, problems: string[], env: ScanEnv):
   return candidates;
 }
 
-async function summarize(spec: RootSpec, candidate: Candidate, env: ScanEnv): Promise<SkillSummary> {
+/** 只从实际枚举出的条目定位写入目标，绝不用传入的 id 拼文件路径。 */
+export async function indexCandidates(specs: RootSpec[], env: ScanEnv, ids?: ReadonlySet<string>) {
+  const roots = ids && new Set(Array.from(ids, (id) => parseSkillId(id)?.rootId));
+  const targets = new Map<string, { spec: RootSpec; candidate: Candidate }>();
+  for (const spec of specs) {
+    if (roots && !roots.has(spec.rootId)) continue;
+    for (const candidate of await readCandidates(spec, [], env, ids)) {
+      targets.set(skillId(spec.rootId, candidate.dirName), { spec, candidate });
+    }
+  }
+  return targets;
+}
+
+export async function summarize(
+  spec: RootSpec,
+  candidate: Candidate,
+  env: ScanEnv,
+  read: Awaited<ReturnType<typeof readFileBytes>>,
+): Promise<SkillSummary> {
   const id = skillId(spec.rootId, candidate.dirName);
   env.skillFiles.set(id, candidate.file);
   env.skillKinds.set(id, candidate.isFlatFile ? "file" : "dir");
-  const read = await readFileText(candidate.file);
   const diagnostics: Diagnostic[] = [];
   if (read === undefined) {
     const targetStat = await statOrUndefined(candidate.path);
@@ -226,10 +288,10 @@ async function summarize(spec: RootSpec, candidate: Candidate, env: ScanEnv): Pr
     };
   }
 
-  const evaluated = env.frontmatter.evaluate(read.buffer);
-  diagnostics.push(...evaluated.diagnostics);
+  const evaluated = env.analyze(read.buffer);
+  for (const diagnostic of evaluated.diagnostics) diagnostics.push({ ...diagnostic });
 
-  if (evaluated.doc !== undefined && evaluated.doc.eol === "mixed") {
+  if (evaluated.format.eol === "mixed") {
     diagnostics.push({
       level: "warning",
       code: "MIXED_EOL",
@@ -270,7 +332,7 @@ async function summarize(spec: RootSpec, candidate: Candidate, env: ScanEnv): Pr
     loadable: evaluated.loadable,
     modelVisible: false,
     diagnostics,
-    format: { eol: evaluated.doc?.eol ?? "lf", bom: evaluated.doc?.bom ?? false, safeToToggle: evaluated.safeToToggle },
+    format: { ...evaluated.format },
     extraKeys,
     mtimeMs: read.mtimeMs,
   };
@@ -279,17 +341,26 @@ async function summarize(spec: RootSpec, candidate: Candidate, env: ScanEnv): Pr
   return summary;
 }
 
-export async function scanRoots(specs: RootSpec[], env: ScanEnv): Promise<ScannedRoot[]> {
+/** 查单项时仍需检查可能遮蔽它的技能。resolveRoots 按优先级排列，同级先出现者胜。 */
+export async function scanRoots(specs: RootSpec[], env: ScanEnv, until?: ParsedSkillId): Promise<ScannedRoot[]> {
   const out: ScannedRoot[] = [];
   for (const spec of specs) {
     const exists = await isDirectory(spec.path);
     const problems: string[] = [];
-    const skills: SkillSummary[] = [];
+    let skills: SkillSummary[] = [];
     if (exists) {
       const candidates = await readCandidates(spec, problems, env);
-      for (const candidate of candidates) skills.push(await summarize(spec, candidate, env));
+      if (spec.rootId === until?.rootId) {
+        const index = candidates.findIndex((candidate) => candidate.dirName === until.dirName);
+        candidates.length = index + 1;
+      }
+      // 同名遮蔽和诊断样本都依赖原来的目录顺序。并发只用于读取，不按完成顺序追加。
+      skills = await mapLimited(candidates, 12, async (candidate) =>
+        summarize(spec, candidate, env, await readFileBytes(candidate.file)),
+      );
     }
     out.push({ spec, exists, problems, skills });
+    if (spec.rootId === until?.rootId) break;
   }
   return out;
 }

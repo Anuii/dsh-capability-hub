@@ -171,6 +171,9 @@ export function makeFakeApi(options: FakeApiOptions = {}): FakeApi {
       await adoptFromDisk();
       return { roots, skills: skills.map(summaryOf), warnings: [] };
     },
+    async listIds(opts) {
+      return new Set((await api.list(opts)).skills.map((s) => s.id));
+    },
     async get(id: string): Promise<SkillSummary | undefined> {
       calls.push(`get(${id})`);
       await adoptFromDisk();

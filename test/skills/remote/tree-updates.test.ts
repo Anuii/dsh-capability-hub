@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { fingerprintKey } from "../../../src/skills/remote/fingerprints.ts";
+import { createFingerprintStore, fingerprintKey } from "../../../src/skills/remote/fingerprints.ts";
 import { normalizeMirror } from "../../../src/skills/remote/settings.ts";
 import {
   applyMirror,
@@ -30,6 +30,21 @@ const OTHER_REPO = "acme/other";
 const SKILL_DIR = "skills/productivity/grilling";
 const SKILL_PATH = `${SKILL_DIR}/SKILL.md`;
 const HASH = (char: string): string => char.repeat(64);
+
+test("检查期间先前读到的指纹不会覆盖并发安装写入的其他键，批内能看到新结论", async () => {
+  const env = await buildRemoteEnv();
+  const store = createFingerprintStore(env.ctx);
+  const batch = store.batch();
+  const fresh = { treeSha: HASH("a"), contentHash: HASH("b"), upToDate: true };
+  assert.equal(await batch.get(REPO, undefined, SKILL_PATH), undefined);
+  batch.put(REPO, undefined, SKILL_PATH, { ...fresh, upToDate: false });
+  assert.equal((await batch.get(REPO, undefined, SKILL_PATH))?.upToDate, false);
+  await store.put(OTHER_REPO, "main", SKILL_PATH, fresh);
+  await batch.flush();
+  const entries = (await env.readFingerprints()).entries;
+  assert.equal(entries[fingerprintKey(OTHER_REPO, "main", SKILL_PATH)]?.upToDate, true);
+  assert.equal(entries[fingerprintKey(REPO, undefined, SKILL_PATH)]?.upToDate, false);
+});
 
 function entriesV1(): FixtureEntry[] {
   return skillFixture("productivity", "grilling", { description: "v1" });
