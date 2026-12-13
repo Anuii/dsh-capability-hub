@@ -35,10 +35,12 @@ type Zone =
   | "host:skills-local"
   | "host:skills-remote"
   | "host:prompts"
+  | "host:mcp-registry"
   | "host:presets"
   | "host:platform"
   | "client:skills"
   | "client:prompts"
+  | "client:mcp-registry"
   | "client:presets"
   | "client:platform"
   | "kit"
@@ -49,6 +51,8 @@ type Zone =
   | "unknown";
 
 const ZONES: Array<[RegExp, Zone]> = [
+  [/^mcp-registry\/remote\//, "host:mcp-registry"],
+  [/^mcp-registry\/client\//, "client:mcp-registry"],
   [/^skills\/local\//, "host:skills-local"],
   [/^skills\/remote\//, "host:skills-remote"],
   [/^prompts\/files\//, "host:prompts"],
@@ -71,12 +75,17 @@ function zoneOf(rel: string): Zone {
 }
 
 const isHostFeature = (zone: Zone): boolean =>
-  zone === "host:skills-local" || zone === "host:skills-remote" || zone === "host:prompts" || zone === "host:presets";
+  zone === "host:skills-local" ||
+  zone === "host:skills-remote" ||
+  zone === "host:prompts" ||
+  zone === "host:presets" ||
+  zone === "host:mcp-registry";
 const isHost = (zone: Zone): boolean => isHostFeature(zone) || zone === "host:platform";
 const isClient = (zone: Zone): boolean =>
   zone === "client:skills" ||
   zone === "client:prompts" ||
   zone === "client:presets" ||
+  zone === "client:mcp-registry" ||
   zone === "client:platform" ||
   zone === "kit";
 /** 客户端外壳对功能公开的文件。 */

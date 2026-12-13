@@ -1,6 +1,6 @@
 # dsh-capability-hub（能力中心）
 
-A DeepSeek Harness (DSH) plugin for managing prompts, skills and global presets in one page.
+A DeepSeek Harness (DSH) plugin for managing prompts, skills and global presets, and discovering MCP servers.
 The UI is Chinese-only. Runs locally; interfaces sit behind DSH's own `/api` authentication.
 Licensed under the MIT License.
 
@@ -9,7 +9,7 @@ Licensed under the MIT License.
 ## 这是什么
 
 「能力中心」是 DSH 的一个插件，把平时要靠手改文件完成的事收进一个页面。标签顺序是
-**提示词 / 技能 / 全局预设**，默认打开「提示词」。
+**提示词 / 技能 / MCP 发现 / 全局预设**，默认打开「提示词」。
 
 ### 提示词（0.8.0 起）
 管理 DSH 会加载的 `AGENTS.md` / `CLAUDE.md` 一类文件：全局 `~/.dsh` 一份，加上当前会话工作区
@@ -29,6 +29,12 @@ Licensed under the MIT License.
 - 「添加技能」是仓库视图：维护仓库列表（可设分支与子目录），汇总发现后勾选安装；也能搜 skills.sh；
 - 默认装到 `~/.agents/skills`，可选装到当前项目；来源记录写 `~/.agents/.skill-lock.json`（与 `npx skills` v3 兼容）。
 
+### MCP 发现
+- 打开标签后浏览 [Official MCP Registry](https://registry.modelcontextprotocol.io/)，输入关键词搜索，点「查看详情」核对登记名、版本、仓库和安装方式。
+- 支持固定 HTTPS 地址（Streamable HTTP）和能确定版本及启动参数的 npm、PyPI、Docker 包。先核对地址或启动命令，填写参数，勾选确认后再点「确认安装」。不支持的条目仍可浏览。
+- 安装由当前 profile 的 DSH 官方连接器完成，需要管理权限。安装后请到「插件 → 连接器」查看连接状态、授权、编辑或删除。连接器不可用时只能浏览。
+- **注意**：收录不代表官方背书。远程服务会收到所填请求头；本地方式需要相应的 `npx`、`uvx` 或 `docker`，会运行第三方程序。请勿把密钥填入命令行。
+
 ### 全局预设
 - 把全局提示词副本，以及可写用户级技能的启停状态保存成命名预设，之后一键恢复；
 - 可在预设里独立编辑提示词，保存副本不影响当前文件；应用且正文将变化时先确认，旧正文进回收站；
@@ -40,7 +46,7 @@ Licensed under the MIT License.
 
 ## 界面
 
-三个标签，下划线式：**提示词 / 技能 / 全局预设**，默认落在「提示词」。每页的界面规格与设计原则见
+四个标签，下划线式：**提示词 / 技能 / MCP 发现 / 全局预设**，默认落在「提示词」。每页的界面规格与设计原则见
 [docs/UI-DESIGN.md](docs/UI-DESIGN.md)；想在本地看效果，按 [docs/DEV.md](docs/DEV.md) 在测试 profile
 里跑一遍（截图脚本 `scripts/ui-shot-pages.mjs` 会输出亮 / 暗两套）。
 
@@ -54,7 +60,7 @@ Licensed under the MIT License.
 3. 升级：在插件页安装新版本后需要**重启 DSH**，新代码才会加载。替换已加载的包是官方文档里
    唯一要求重启的场景；平时的启用/停用是热生效的。
 
-**从带 MCP 功能的旧版升级**：请改用 DSH 官方 MCP 功能管理服务器。能力中心不再读取旧配置或挂载服务器，
+**从带独立 MCP 管理的旧版升级**：请改用 DSH 官方 MCP 功能管理服务器。能力中心不再读取旧配置或挂载服务器，
 原配置保留在 `~/.dsh/storages/dsh-capability-hub/mcp/config.json`。能力中心不会自动迁移，如需继续使用，请在 DSH 中自行配置。
 
 **预设兼容**：新版可直接读取 v1、v2 预设，忽略旧的 MCP 开关。第一次保存时在插件数据目录写入
@@ -121,6 +127,7 @@ GitHub Actions（`.github/workflows/publish.yml`）用 **npm Trusted Publishing�
     .github/workflows/     发布（推 v* tag → GitHub Actions 用 Trusted Publishing 发 npm）
     scripts/               打包、测试 profile 启停与 link 暂存、客户端热同步、接口冒烟、走查与截图
     src/skills/            技能：local/、remote/（宿主）、client/（技能页与仓库视图）、rules/、contract/
+    src/mcp-registry/      MCP 发现：只读目录、安装预览、官方连接器适配
     src/presets/           全局预设：manage/（宿主）、client/（预设页）、rules/、contract/
     src/prompts/           提示词：files/（宿主：发现、读写、回收站）、client/（提示词页）、rules/、contract/
     src/platform/          外壳：host/（组装模块、接 DSH）、client/（页头、标签、HTTP 客户端）、contract/

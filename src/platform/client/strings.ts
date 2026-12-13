@@ -17,9 +17,10 @@ export const LOCALE_NS = "capability-hub";
 /** 中文字典（key 的权威来源）。 */
 export const zh = {
   "entry.label": "能力中心",
-  "entry.tooltip": "能力中心：管理提示词、技能与全局预设",
+  "entry.tooltip": "能力中心：管理提示词、技能与全局预设，发现 MCP 服务",
   "panel.title": "能力中心",
   "tab.skills": "技能",
+  "tab.registry": "MCP 发现",
   "tab.prompts": "提示词",
   "tab.presets": "全局预设",
   "placeholder.skills": "技能管理界面将在后续版本接入。",
@@ -42,15 +43,16 @@ export const zh = {
   "action.close": "关闭",
   "action.open": "打开能力中心",
   "status.ok": "正常",
-  "config.summary": "能力中心：管理提示词、技能与全局预设",
+  "config.summary": "能力中心：管理提示词、技能与全局预设，发现 MCP 服务",
 } as const;
 
 /** 英文字典（镜像全部 key）。 */
 export const en: Record<string, string> = {
   "entry.label": "Capability Hub",
-  "entry.tooltip": "Capability Hub: manage prompts, skills and global presets",
+  "entry.tooltip": "Capability Hub: manage prompts, skills and global presets; discover MCP servers",
   "panel.title": "Capability Hub",
   "tab.skills": "Skills",
+  "tab.registry": "MCP Discovery",
   "tab.prompts": "Prompts",
   "tab.presets": "Global Presets",
   "placeholder.skills": "The skills UI arrives in a later release.",
@@ -74,7 +76,7 @@ export const en: Record<string, string> = {
   "action.close": "Close",
   "action.open": "Open Capability Hub",
   "status.ok": "ok",
-  "config.summary": "Capability Hub: manage prompts, skills and global presets",
+  "config.summary": "Capability Hub: manage prompts, skills and global presets; discover MCP servers",
 };
 
 /** 运行期翻译函数（由 apply() 用 ctx.locale.bind(NS) 接上）。 */

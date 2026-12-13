@@ -36,11 +36,12 @@
     src\platform\client\index.tsx      入口，只导出 inject 与 apply
     src\platform\client\applier.ts     装配：样式、字典、会话源、各 slot 注册（永不失败）
     src\platform\client\page.tsx       侧栏行 + 中央面板（main slot）注册
-    src\platform\client\panel.tsx      页面本体：页头、三个标签、ⓘ 诊断、降级与「需要重启」横幅
+    src\platform\client\panel.tsx      页面本体：页头、四个标签、ⓘ 诊断、降级与「需要重启」横幅
     src\platform\client\api.ts         API 客户端（信封、错误、鉴权说明）——标签页可以用
     src\platform\client\tab-props.ts   标签页 props（TabProps）——标签页可以用
     src\skills\client\                 技能页与「添加技能」（仓库视图）
     src\prompts\client\                提示词页（AGENTS.md / CLAUDE.md：查看、编辑、新建、启停、回收站）
+    src\mcp-registry\client\           MCP 发现（只读目录、安装确认、官方连接器适配）
     src\presets\client\                预设页（提示词副本独立编辑，启停状态保存、更新、重命名、删除、应用）
     src\kit\                            界面组件、样式写法（css.ts）、折叠（fold.ts）、状态仓库（store.ts）
     src\<功能>\contract\               宿主与客户端共用的接口类型（只能 import type）
@@ -85,8 +86,9 @@
 
 - `workspace` 来自 slot 标准 prop `useSessions`（见第 4 节），技能页拿它找项目级技能目录。
 
-panel.tsx 固定引入 `PromptsTab`、`SkillsTab` 与 `PresetsTab`；三个标签同时挂载、
-切换只改 `hidden`（状态不丢），重新激活时刷新数据。
+panel.tsx 固定引入 `PromptsTab`、`SkillsTab`、`RegistryTab` 与 `PresetsTab`；四个标签同时挂载、
+切换只改 `hidden`。一般页面重新激活时刷新数据；MCP 发现复用上次搜索结果，切走时中断查询并销毁安装表单。
+`RegistryTab` 通过 `getRemote` 按需访问可选的官方连接器。安装请求不走插件的 `api.ts`，也不要给插件宿主添加安装路由。
 新增路由先在宿主模块里实现，形状写进 `contract/`。
 
 **构建与看效果**
@@ -153,7 +155,7 @@ panel.tsx 固定引入 `PromptsTab`、`SkillsTab` 与 `PresetsTab`；三个标�
 | 位置 | 怎么做 | 备注 |
 |---|---|---|
 | 侧栏行 + 中央面板 | page.tsx 的 registerCapabilityHubPanel（sidebar.panellist + main） | main 是 keyed，key = capability-hub |
-| 标签顺序 | panel.tsx 的 `TABS`（提示词 / 技能 / 全局预设） | 顺序即界面上从左到右；标签 id 见 tab-props.ts 的 `PanelTab` |
+| 标签顺序 | panel.tsx 的 `TABS`（提示词 / 技能 / MCP 发现 / 全局预设） | 顺序即界面上从左到右；标签 id 见 tab-props.ts 的 `PanelTab` |
 | 插件管理页那一行的「配置」 | config-button.tsx 的 registerRowConfig（plugins.row.config） | key = 「dsh-capability-hub#capability-hub」 |
 | 别的 slot | 一律用 ctx.slots.inject(name, () => ctx.slots.register(...)) | owner 还没出现时 inject 会等，不要直接 register |
 

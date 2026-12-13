@@ -9,6 +9,7 @@ import { HUB_VERSION } from "../../version.ts";
 import { Banner, KitPreview, searchFlag } from "../../kit/index.ts";
 import { SkillsTab } from "../../skills/client/index.tsx";
 import { PromptsTab } from "../../prompts/client/index.tsx";
+import { RegistryTab } from "../../mcp-registry/client/index.tsx";
 import { PresetsTab } from "../../presets/client/index.tsx";
 import type { PanelTab, TabProps } from "./tab-props.ts";
 
@@ -16,6 +17,7 @@ import type { PanelTab, TabProps } from "./tab-props.ts";
 const TABS: Array<{ id: PanelTab; labelKey: string }> = [
   { id: "prompts", labelKey: "tab.prompts" },
   { id: "skills", labelKey: "tab.skills" },
+  { id: "registry", labelKey: "tab.registry" },
   { id: "presets", labelKey: "tab.presets" },
 ];
 
@@ -92,12 +94,22 @@ function DiagnosticsBody(props: {
   );
 }
 
-function TabBody({ tab, props }: { tab: PanelTab; props: TabProps }): React.ReactElement {
+function TabBody({
+  tab,
+  props,
+  getRemote,
+}: {
+  tab: PanelTab;
+  props: TabProps;
+  getRemote: () => unknown;
+}): React.ReactElement {
   switch (tab) {
     case "skills":
       return <SkillsTab {...props} />;
     case "prompts":
       return <PromptsTab {...props} />;
+    case "registry":
+      return <RegistryTab active={props.active} getRemote={getRemote} />;
     case "presets":
       return <PresetsTab {...props} />;
   }
@@ -152,7 +164,15 @@ function Notices({ health, openDiagnostics }: { health: HealthPayload | undefine
   );
 }
 
-function TabPanels({ tab, workspace }: { tab: PanelTab; workspace: string | undefined }) {
+function TabPanels({
+  tab,
+  workspace,
+  getRemote,
+}: {
+  tab: PanelTab;
+  workspace: string | undefined;
+  getRemote: () => unknown;
+}) {
   if (kitPreviewEnabled()) return <KitPreview />;
   // 同时挂载、只切可见性，保留各页的筛选和滚动位置。
   return TABS.map((entry) => (
@@ -165,7 +185,7 @@ function TabPanels({ tab, workspace }: { tab: PanelTab; workspace: string | unde
       hidden={tab !== entry.id}
       data-testid={"capability-hub-panel-" + entry.id}
     >
-      <TabBody tab={entry.id} props={{ workspace, active: tab === entry.id }} />
+      <TabBody tab={entry.id} getRemote={getRemote} props={{ workspace, active: tab === entry.id }} />
     </div>
   ));
 }
@@ -193,7 +213,7 @@ function DiagnosticsModal(
   );
 }
 
-export function CapabilityHubPage(props: Record<string, unknown>): React.ReactElement {
+export function CapabilityHubPage(props: Record<string, unknown> & { getRemote: () => unknown }): React.ReactElement {
   const useSessions = props.useSessions as SessionsHook | undefined;
   const current = useCurrentSession(useSessions);
   const [tab, setTab] = React.useState<PanelTab>("prompts");
@@ -222,7 +242,7 @@ export function CapabilityHubPage(props: Record<string, unknown>): React.ReactEl
       </header>
       <div className={styles.content}>
         <Notices health={diagnostics.health} openDiagnostics={openDiagnostics} />
-        <TabPanels tab={tab} workspace={current.workspace} />
+        <TabPanels tab={tab} workspace={current.workspace} getRemote={props.getRemote} />
         <DiagnosticsModal
           {...diagnostics}
           workspace={current.workspace}

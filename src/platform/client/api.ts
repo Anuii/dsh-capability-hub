@@ -87,8 +87,8 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
 /** 能力中心 API 客户端。 */
 export const api = {
   /** GET，返回 data。 */
-  async get<T = unknown>(path: string, query?: Record<string, unknown>): Promise<T> {
-    return (await request(withQuery(path, query), { method: "GET" })) as T;
+  async get<T = unknown>(path: string, query?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+    return (await request(withQuery(path, query), { method: "GET", signal })) as T;
   },
   /** POST JSON，返回 data。 */
   async post<T = unknown>(path: string, body?: unknown): Promise<T> {

@@ -267,14 +267,14 @@ test("回归：真实路由表的形状（同路径 GET + POST skills/settings�
     assert.deepEqual(registry.degraded(), []);
     assert.deepEqual(
       registry.statuses().map(({ name }) => name),
-      ["skills-local", "skills-remote", "prompts-files", "presets-manage"],
+      ["skills-local", "skills-remote", "mcp-registry", "prompts-files", "presets-manage"],
     );
 
     const table = registry.routes();
     const keys = Object.keys(table);
     assert.deepEqual(
-      keys.filter((key) => key.includes(" mcp/")),
-      [],
+      keys.filter((key) => key.includes(" mcp")),
+      ["GET mcp-registry/search"],
     );
     assert.ok(keys.includes("GET skills/settings"), "真实路由表里要有 GET skills/settings");
     assert.ok(keys.includes("POST skills/settings"), "真实路由表里要有 POST skills/settings");

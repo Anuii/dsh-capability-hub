@@ -14,6 +14,7 @@ import { sessionSourceFromCtx, setSessionSource } from "./useCurrentWorkspace.ts
 /** 客户端 cordis ctx 的最小面。 */
 interface ClientCtx {
   slots?: SlotsFace;
+  remote?: unknown;
   locale?: {
     register(namespace: string, dictionaries: Record<string, unknown>): () => void;
     bind(namespace: string): (key: string, values?: Record<string, unknown>) => string;
@@ -86,7 +87,9 @@ export function installApplier(ctx: unknown): void {
   if (slots === undefined) {
     diagnostics.errors.push("slots: 服务缺失，页面未注册");
   } else {
-    step("panel", () => disposers.push(registerCapabilityHubPanel(slots)));
+    step("panel", () =>
+      disposers.push(registerCapabilityHubPanel(slots, () => view.get?.("remote", false) ?? view.remote)),
+    );
     step("row-config", () => disposers.push(registerRowConfig(slots, layout)));
   }
 

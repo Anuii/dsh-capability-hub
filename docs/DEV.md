@@ -440,6 +440,7 @@ DSH 网页端每次加载都会读 localStorage 的 `dsh.sessions.current`：指
         platform/            宿主与客户端外壳
         skills/              技能（本地与远程）
         prompts/             提示词
+        mcp-registry/        MCP 发现（只读目录、安装预览、官方连接器适配）
         presets/             全局预设
         kit/、shared/        界面组件与共享工具
       test/                  node:test 单测 + 夹具
@@ -462,4 +463,4 @@ DSH 网页端每次加载都会读 localStorage 的 `dsh.sessions.current`：指
 | `test` | 只改测试 |
 | `chore` | 构建、脚本、版本号等杂项 |
 
-范围用模块名，例如 `skills-local`、`skills-remote`、`prompts-files`、`presets-manage`、`platform`、`ui`、`kit`。示例：`fix(skills-remote): 拒绝 tar 包内的越界路径`。
+范围用模块名，例如 `skills-local`、`skills-remote`、`mcp-registry`、`prompts-files`、`presets-manage`、`platform`、`ui`、`kit`。示例：`fix(skills-remote): 拒绝 tar 包内的越界路径`。

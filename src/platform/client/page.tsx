@@ -41,11 +41,6 @@ export function CapabilityHubPanelIcon({ size, active }: { size: number; active?
   );
 }
 
-/** 中央面板组件。 */
-function CapabilityHubMain(props: Record<string, unknown>): React.ReactElement {
-  return <CapabilityHubPage {...props} />;
-}
-
 /** 一个 slot 客户端面（便于测试注入替身）。 */
 export interface SlotsFace {
   inject(name: string, callback: () => () => void): () => void;
@@ -57,7 +52,10 @@ export interface LayoutFace {
   selectPanel?(panelId: string | null): void;
 }
 
-export function registerCapabilityHubPanel(slots: SlotsFace): () => void {
+export function registerCapabilityHubPanel(slots: SlotsFace, getRemote: () => unknown): () => void {
+  function CapabilityHubMain(props: Record<string, unknown>): React.ReactElement {
+    return <CapabilityHubPage {...props} getRemote={getRemote} />;
+  }
   const disposers: Array<() => void> = [];
   try {
     disposers.push(

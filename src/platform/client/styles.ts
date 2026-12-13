@@ -48,7 +48,7 @@ const shellSheet = defineSheet(
     ".ch_infoButton{cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;background:0 0;border:none;border-radius:6px;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1}",
     ".ch_infoButton:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}",
     ".ch_infoButton:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}",
-    ".ch_tabBar{display:flex;gap:20px;border-bottom:1px solid var(--dsw-alias-border-l1)}",
+    ".ch_tabBar{display:flex;overflow-x:auto;gap:clamp(10px,3vw,20px);border-bottom:1px solid var(--dsw-alias-border-l1)}",
     ".ch_tab{cursor:pointer;white-space:nowrap;background:0 0;border:none;border-bottom:2px solid transparent;padding:0 0 9px;margin-bottom:-1px;font:inherit;font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
     ".ch_tab:hover{color:var(--dsw-alias-label-primary)}",
     ".ch_tab[data-active]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-state-business-primary);font-weight:500}",

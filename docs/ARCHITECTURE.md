@@ -5,7 +5,7 @@
 ```
 src/
   platform/   外壳
-    host/       组装四个宿主模块、接 DSH（路由、读组合配置、加载 DSH 自带的 yaml）
+    host/       组装五个宿主模块、接 DSH（路由、读组合配置、加载 DSH 自带的 yaml）
                 diagnostics.ts 统一运行诊断快照与 boot 串行写入；health.ts 把快照投影成 GET health
     client/     页头、标签、HTTP 客户端 api.ts、标签契约 tab-props.ts
     contract/   外壳 ↔ 宿主模块：HubContext、HubModule、RouteTable、HubError、FieldError
@@ -20,6 +20,11 @@ src/
                 新建、停用启用、回收站；「读 DSH 的组合配置」由外壳 prompt-settings.ts 注入
     client/     提示词页
     contract/   prompts.ts（HTTP 形状）
+  mcp-registry/ MCP 发现
+    remote/     宿主·只读查询 Official MCP Registry
+    rules/      解析目录、转换安装选项、校验与生成预览
+    contract/   目录、安装选项与连接器草稿类型
+    client/     发现页、详情抽屉与 DSH 连接器适配
   presets/    预设
     manage/     宿主·预设存储与旧格式读取、提示词副本、快照、应用编排与路由
     rules/      启用 ID、当前匹配与缺失记录的纯规则
@@ -34,7 +39,7 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 
 由 `test/architecture/imports.test.ts` 强制，违反即单测失败：
 
-1. 四个宿主模块（skills/local、skills/remote、prompts/files、presets/manage）互不 import，只通过外壳注入的接口协作。外壳把本地技能的 `SkillsLocalApi` 交给远程技能，把提示词和技能的启停适配器、提示词内容适配器交给 presets/manage；
+1. 五个宿主模块（skills/local、skills/remote、mcp-registry/remote、prompts/files、presets/manage）互不 import，只通过外壳注入的接口协作。外壳把本地技能的 `SkillsLocalApi` 交给远程技能，把提示词和技能的启停适配器、提示词内容适配器交给 presets/manage；
 2. 宿主外壳不引用客户端；客户端（功能、外壳、kit）不引用宿主代码；
 3. 客户端功能之间互不 import，只用客户端外壳公开的 `api.ts` 与 `tab-props.ts`；kit 只引用 kit；
 4. 契约只放类型，只引用契约，别人只能 `import type` 它（构建时擦除，浏览器产物里没有宿主代码，ADR-0002）；
@@ -43,13 +48,15 @@ test/         与 src/ 同构；test/architecture/ 守 import 规则
 
 ## 宿主半
 
-`platform/host/index.ts` 是入口：`shell.ts` 解析上下文、加载 DSH 自带的 yaml（ADR-0006），再按依赖顺序装载 **skills-local → skills-remote → prompts-files → presets-manage**。只有路由全部注册成功的模块才能作为依赖。提示词独立加载；预设只依赖本地技能和提示词。加载结束后，外壳在本地与远程技能都可用时绑定 `LockStash`。每个模块独立 try/catch，失败时在 health 里报告原因，不阻断 DSH 启动。
+`platform/host/index.ts` 是入口：`shell.ts` 解析上下文、加载 DSH 自带的 yaml（ADR-0006），再按依赖顺序装载 **skills-local → skills-remote → mcp-registry → prompts-files → presets-manage**。只有路由全部注册成功的模块才能作为依赖。提示词独立加载；预设只依赖本地技能和提示词。加载结束后，外壳在本地与远程技能都可用时绑定 `LockStash`。每个模块独立 try/catch，失败时在 health 里报告原因，不阻断 DSH 启动。
 
 路由由各模块的 `routes` 汇总，统一挂在 `/api/dsh-capability-hub/` 下，响应是 `{ ok, data }` / `{ ok: false, error }` 信封；错误码与工厂在 `shared/errors.ts`。磁盘数据都在 `~/.dsh/storages/dsh-capability-hub`，另外读写 `~/.agents/.skill-lock.json`（与 `npx skills` 兼容）。
 
+MCP 发现（D-A9）只增加 `GET mcp-registry/search`，固定查询官方目录，不访问条目中的服务器、仓库或包地址。安装不经过插件宿主：客户端通过 DSH 连接器的 `watchServers` 取得名称与修订号，确认后调用 `saveServer`，不传已有行 id。发生冲突或结果不明时不自动重试。凭据只通过连接器的敏感字段提交，插件不持久化表单。
+
 ## 客户端半
 
-`platform/client/index.tsx` 导出 `apply`：注入样式、注册侧栏行与中央面板。面板（`panel.tsx`）同时挂载提示词、技能与全局预设页，切换只改 `hidden`；标签重新激活时刷新数据。每个页面分三层（ADR-0005）：
+`platform/client/index.tsx` 导出 `apply`：注入样式、注册侧栏行与中央面板。面板（`panel.tsx`）同时挂载提示词、技能、MCP 发现与全局预设页，切换只改 `hidden`；发现页首次激活才查询目录，其他页面重新激活时刷新数据。每个页面分三层（ADR-0005）：
 
 - **规则**：视图模型（如 `skills/client/row.ts`「一行技能长什么样」、`presets/client/view-model.ts`）与状态仓库（技能页 `skills-store.ts`、仓库视图 `remote/repo-view-store.ts`、来源 `remote/source-flow.ts`），不碰 React，经数据 adapter 访问宿主，单测用内存 fake；
 - **数据**：`data.ts` 调 `api.get / api.post`，补成安全形状，类型来自契约；接口错误的错误码与逐字段错误用 `api.ts` 的 `errorCodeOf` / `fieldErrorsOf` 解析；

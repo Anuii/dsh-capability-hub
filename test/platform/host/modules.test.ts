@@ -41,7 +41,7 @@ function entryNamed(entries: ModuleEntry[], name: string): ModuleEntry {
 }
 
 describe("host modules: 依赖缺失时的降级", () => {
-  it("prompts-files 不依赖任何其他模块：其余模块都降级时它照常起来并注册 8 条路由", async () => {
+  it("prompts-files 不依赖任何其他模块：技能与预设都降级时它照常起来并注册 8 条路由", async () => {
     const dir = await fs.mkdtemp(join(tmpdir(), "host-modules-test-"));
     const logger = recordingLogger();
     try {
@@ -54,6 +54,7 @@ describe("host modules: 依赖缺失时的降级", () => {
         registry.degraded().map(({ name }) => name),
         ["skills-local", "skills-remote", "presets-manage"],
       );
+      assert.ok(registry.routes()["GET mcp-registry/search"]);
       const mod = registry.get("prompts-files");
       assert.ok(mod !== undefined);
       assert.deepEqual(Object.keys(mod.routes).sort(), [

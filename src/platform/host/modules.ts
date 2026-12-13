@@ -1,4 +1,5 @@
 import type { HubContext, HubLogger, HubModule, RouteTable } from "../contract/host.ts";
+import { createRegistryModule } from "../../mcp-registry/remote/module.ts";
 import type { YamlLoadState } from "./yaml-loader.ts";
 import { createSkillsLocalModule, type SkillsLocalModule } from "../../skills/local/module.ts";
 import { createSkillsRemoteModule, type SkillsRemoteModule } from "../../skills/remote/module.ts";
@@ -189,6 +190,7 @@ export function createFeatureModuleEntries(options: {
       if (yaml.status !== "loaded") throw new Error(yaml.message);
       return createSkillsRemoteModule(ctx, { skills: local.api, yaml: yaml.yaml });
     }),
+    entry("mcp-registry", () => createRegistryModule()),
     entry("prompts-files", (ctx) => createPromptsFilesModule(ctx, { settings: () => readPromptSettings(hostCtx) })),
     entry("presets-manage", (ctx, loaded) => {
       const skills = loaded.get("skills-local");

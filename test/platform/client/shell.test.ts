@@ -40,18 +40,18 @@ test("诊断信息不再常驻：只有模态框正文带 data-testid=capability
   assert.equal(panel.split("<DiagnosticsBody").length - 1, 1, "DiagnosticsBody 只在模态框里用一次");
 });
 
-test("三个标签按「提示词 / 技能 / 全局预设」的顺序挂在标签栏上，默认打开「提示词」", () => {
+test("四个标签按「提示词 / 技能 / MCP 发现 / 全局预设」的顺序挂在标签栏上，默认打开「提示词」", () => {
   const order = [...panel.matchAll(/\{ id: "([a-z-]+)", labelKey: "(tab\.[a-z]+)" \}/g)].map(
     (match) => match[1] + "=" + match[2],
   );
-  assert.deepEqual(order, ["prompts=tab.prompts", "skills=tab.skills", "presets=tab.presets"]);
+  assert.deepEqual(order, ["prompts=tab.prompts", "skills=tab.skills", "registry=tab.registry", "presets=tab.presets"]);
   assert.ok(panel.includes("<PromptsTab {...props} />"));
   assert.ok(zh["tab.prompts"] === "提示词", "第一个标签的术语是「提示词」");
   assert.ok(en["tab.prompts"] !== undefined);
   assert.ok(panel.includes('useState<PanelTab>("prompts")'), "默认打开的标签必须是「提示词」");
 });
 
-test("三个标签同时挂载，切换只改 hidden（状态不丢）", () => {
+test("四个标签同时挂载，切换只改 hidden（状态不丢）", () => {
   assert.ok(panel.includes("hidden={tab !== entry.id}"));
   assert.ok(panel.includes('role="tabpanel"'));
   assert.ok(panel.includes("aria-labelledby"));
