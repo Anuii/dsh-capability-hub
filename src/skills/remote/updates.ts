@@ -25,7 +25,6 @@ import path from "node:path";
 import { mkdir, rename } from "node:fs/promises";
 import { describeUnsafePath } from "./safepath.ts";
 import { hashesEqual, recordedHash } from "./hash.ts";
-import { upstreamSkillHash } from "./rootskill.ts";
 import { writeDirectoryFiles } from "./fsx.ts";
 import { pathExists, removePath } from "../../shared/node/fsx.ts";
 import { locateSkill, type LocatedSkill } from "./install.ts";

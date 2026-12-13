@@ -2,7 +2,7 @@
  * 远程技能（skills-remote）的 HTTP 契约（ADR-0002）：只有类型，宿主路由与客户端共用。
  */
 
-import type { DataProvenance, DirectStatus, MirrorCapabilities } from "../../shared/network.ts";
+import type { DataProvenance, DirectStatus, MirrorCapabilities } from "./network.ts";
 
 /** 来源记录存在哪：npx skills 的 lock（~/.agents/.skill-lock.json）或插件自己的 sources.json。 */
 export type SourceStoreKind = "skill-lock" | "hub";

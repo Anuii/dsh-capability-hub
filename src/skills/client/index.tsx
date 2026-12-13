@@ -106,7 +106,6 @@ function SkillsTabInner(props: TabProps): React.ReactElement {
     skills,
     workspace,
     onChanged: reloadAll,
-    onOpenTrash: openTrash,
     notify: (text: string) => showToast(text),
   });
   const context: MatchContext = { updatable: remote.updatable };

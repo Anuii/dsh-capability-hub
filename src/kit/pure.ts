@@ -29,21 +29,6 @@ export const MAX_ROW_BADGES = 2;
 /** 骨架屏默认行数（UI-DESIGN §1）。 */
 export const SKELETON_ROWS = 6;
 
-/** 按一组谓词统计各分段的条目数（工具栏分段上的 n）。 */
-export function countByPredicates<T>(
-  items: readonly T[],
-  predicates: Record<string, (item: T) => boolean>,
-): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const id of Object.keys(predicates)) out[id] = 0;
-  for (const item of items) {
-    for (const [id, test] of Object.entries(predicates)) {
-      if (test(item)) out[id] += 1;
-    }
-  }
-  return out;
-}
-
 /**
  * 行上的按键决策：Tab 与其它键交给浏览器，Enter / Space 才打开详情。
  * Space 也打开是因为行是 role="button"（与原生按钮一致），而 Space 在列表里不会滚动页面。
@@ -54,7 +39,7 @@ export function rowKeyDecision(key: string): KeyDecision {
 }
 
 /** 把索引按 shift 方向在 [0, count) 上环绕；count 为 0 时返回 -1。 */
-export function wrapIndex(currentIndex: number, count: number, shift: boolean): number {
+function wrapIndex(currentIndex: number, count: number, shift: boolean): number {
   if (count <= 0) return -1;
   if (currentIndex < 0) return shift ? count - 1 : 0;
   return shift ? (currentIndex - 1 + count) % count : (currentIndex + 1) % count;
@@ -105,12 +90,6 @@ export function passthroughAttrs(attrs: Readonly<Record<string, string>> | undef
 export function clampBadges<T>(badges: readonly T[] | undefined, max: number = MAX_ROW_BADGES): T[] {
   if (badges === undefined) return [];
   return badges.slice(0, Math.max(0, max));
-}
-
-/** 详情抽屉的宽度：窄视口下退化为整屏（UI-DESIGN §1）。 */
-export function drawerWidth(viewportWidth: number, preferred = 560): number {
-  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return preferred;
-  return Math.min(preferred, viewportWidth);
 }
 
 /** 是否整屏（用于给抽屉去掉圆角 / 左边框）。 */

@@ -65,7 +65,7 @@ function view(): PresetView {
     name: "工作",
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    counts: { prompts: counts(), skills: counts(), mcp: counts() },
+    counts: { prompts: counts(), skills: counts() },
     currentMatch: false,
     promptContentDiffers: true,
     promptManaged: true,

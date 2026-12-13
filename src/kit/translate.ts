@@ -1,9 +1,9 @@
 /**
  * 页面字典的取词函数（界面只做中文，D-A3）：每个页面一份字典，用它生成自己的 t()。
  *
- *   export const zh = { "mcp.saved": "已生效：「{name}」" } as const;
+ *   export const zh = { "presets.saved": "已生效：「{name}」" } as const;
  *   export const t = createTranslator(zh);
- *   t("mcp.saved", { name: "demo" }); // → 已生效：「demo」
+ *   t("presets.saved", { name: "demo" }); // → 已生效：「demo」
  *
  * 模板参数写成 {name}；没给的参数原样留着，方便一眼看出漏了什么。
  */

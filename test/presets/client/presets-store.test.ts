@@ -43,14 +43,12 @@ test("整次应用请求失败会写入页面错误横幅状态", async () => {
   assert.match(store.state.get().error ?? "", /模拟请求失败/);
 });
 
-test("行摘要显示三类开启数和缺失记录", () => {
+test("行摘要显示两类开启数和缺失记录", () => {
   const preset = view("id", "工作");
   preset.counts.prompts.enabled = 1;
   preset.counts.skills.enabled = 2;
-  preset.counts.mcp.enabled = 3;
-  preset.counts.mcp.missing = 1;
-  assert.match(presetSubtitle(preset), /提示词开启 1/);
-  assert.match(presetSubtitle(preset), /1 条记录已不存在/);
+  preset.counts.skills.missing = 1;
+  assert.match(presetSubtitle(preset), /提示词开启 1 · 技能开启 2 · 1 条记录已不存在/);
 });
 
 function fakeAdapter(stored: PresetView[], onLoad?: () => void): PresetsAdapter {
@@ -86,7 +84,7 @@ function view(id: string, name: string): PresetView {
     name,
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    counts: { prompts: counts(), skills: counts(), mcp: counts() },
+    counts: { prompts: counts(), skills: counts() },
     currentMatch: true,
     promptContentDiffers: false,
     promptManaged: false,

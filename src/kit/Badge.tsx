@@ -11,7 +11,6 @@ export type BadgeTone = "neutral" | "accent" | "warn" | "danger";
 
 /**
  * 状态点的语义色调：idle（灰）/ active（强调）/ failed（红）/ cooling（琥珀）。
- * cooling 是历史名字：MCP 用它表示「连接中」（自研运行时的失败退避已删，标识符保留不改）。
  */
 export type StatusTone = "idle" | "active" | "failed" | "cooling";
 

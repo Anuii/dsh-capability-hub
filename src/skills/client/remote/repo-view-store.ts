@@ -22,7 +22,7 @@ import type {
   SearchResponse,
   SearchResultItem,
 } from "../../contract/remote.ts";
-import type { DataProvenance } from "../../../shared/network.ts";
+import type { DataProvenance } from "../../contract/network.ts";
 
 import { t } from "../strings.ts";
 import {

@@ -11,23 +11,22 @@ import type {
   PresetPromptContentAdapter,
   PresetPromptContentResult,
   PresetResult,
-  PresetsFile,
+  StoredPreset,
   PresetsListResult,
 } from "../../../src/presets/contract/presets.ts";
 import type { HubContext, RouteHandler } from "../../../src/platform/contract/host.ts";
 
 class MemoryStore implements PresetsStore {
-  readonly path = "memory";
   readonly warnings: string[] = [];
-  private file: PresetsFile = { version: 2, presets: [] };
+  private presets: StoredPreset[] = [];
   async ready(): Promise<void> {}
-  get(): PresetsFile {
-    return this.file;
+  get(): StoredPreset[] {
+    return this.presets;
   }
-  async save(mutator: (draft: PresetsFile) => void): Promise<void> {
-    const draft = structuredClone(this.file);
+  async save(mutator: (draft: StoredPreset[]) => void): Promise<void> {
+    const draft = structuredClone(this.presets);
     mutator(draft);
-    this.file = draft;
+    this.presets = draft;
   }
 }
 
@@ -35,14 +34,13 @@ test("六条路由可保存并恢复，新增未记录项一律关闭", async ()
   const items = fixtureItems();
   const harness = makeHarness(items);
   const created = await call<PresetResult>(harness.routes["POST presets/create"]!, { name: "正常工作" });
-  assert.deepEqual(harness.store.get().presets[0]?.enabled, { prompts: ["p1"], skills: ["s1"], mcp: ["m1"] });
+  assert.deepEqual(harness.store.get()[0]?.enabled, { prompts: ["p1"], skills: ["s1"] });
   setAll(items, false);
   items.skills.push({ id: "s2", label: "s2", enabled: true });
-  items.mcp.push({ id: "m2", label: "m2", enabled: true });
   const applied = await call<PresetApplyResult>(harness.routes["POST presets/apply"]!, { id: created.preset.id });
   assert.equal(applied.failures.length, 0);
   assert.equal(applied.preset.currentMatch, true);
-  assert.deepEqual(enabled(items), { prompts: ["p1"], skills: ["s1"], mcp: ["m1"] });
+  assert.deepEqual(enabled(items), { prompts: ["p1"], skills: ["s1"] });
 });
 
 test("覆盖、重命名、删除和列表都使用同一份持久化记录", async () => {
@@ -56,7 +54,7 @@ test("覆盖、重命名、删除和列表都使用同一份持久化记录", as
   assert.equal(list.presets[0]?.name, "新名字");
   assert.equal(list.presets[0]?.currentMatch, true);
   await call(harness.routes["POST presets/delete"]!, { id: created.preset.id });
-  assert.deepEqual(harness.store.get().presets, []);
+  assert.deepEqual(harness.store.get(), []);
 });
 
 test("名称空白、超长和大小写重复都会被拒绝", async () => {
@@ -95,19 +93,19 @@ test("提示词可独立编辑，应用才写回且不创建 temp", async () => 
   await call(harness.routes["POST presets/apply"]!, { id: created.preset.id });
   assert.equal(harness.promptContent.current.content, "scene-b");
   assert.equal(
-    harness.store.get().presets.some((preset) => preset.name === "temp"),
+    harness.store.get().some((preset) => preset.name === "temp"),
     false,
   );
 });
 
 test("version 1 旧预设只恢复启停，不写提示词正文", async () => {
   const harness = makeHarness(fixtureItems());
-  harness.store.get().presets.push({
+  harness.store.get().push({
     id: "legacy",
     name: "旧预设",
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    enabled: { prompts: ["p1"], skills: ["s1"], mcp: ["m1"] },
+    enabled: { prompts: ["p1"], skills: ["s1"] },
   });
   const read = await call<PresetPromptContentResult>(harness.routes["GET presets/prompt-content"]!, undefined, {
     id: "legacy",
@@ -197,14 +195,13 @@ function makeAdapters(
       return failed;
     },
   });
-  return { prompts: adapter("prompts"), skills: adapter("skills"), mcp: adapter("mcp") };
+  return { prompts: adapter("prompts"), skills: adapter("skills") };
 }
 
 function fixtureItems(): PresetItems {
   return {
     prompts: [{ id: "p1", label: "p1", enabled: true }],
     skills: [{ id: "s1", label: "s1", enabled: true }],
-    mcp: [{ id: "m1", label: "m1", enabled: true }],
   };
 }
 

@@ -12,28 +12,49 @@ test("预设原子落盘并可在重开后读取，ID 排序去重", async (t) =
   const root = await fs.mkdtemp(join(tmpdir(), "hub-presets-store-"));
   t.after(() => cleanupRoot(root));
   const store = createPresetsStore(root, logger);
-  await store.save((draft) => draft.presets.push(preset()));
+  await store.save((draft) => draft.push(preset()));
   const reopened = createPresetsStore(root, logger);
   await reopened.ready();
-  assert.deepEqual(reopened.get().presets[0]?.enabled.skills, ["s1", "s2"]);
-  const text = await fs.readFile(join(root, "presets", "presets.json"), "utf8");
-  assert.equal(JSON.parse(text).version, 2);
+  assert.deepEqual(reopened.get()[0]?.enabled.skills, ["s1", "s2"]);
+  const text = await fs.readFile(join(root, "presets", "presets.v3.json"), "utf8");
+  assert.equal(JSON.parse(text).version, 3);
+  assert.deepEqual(await fs.readdir(join(root, "presets")), ["presets.v3.json"]);
 });
 
-test("version 1 文件读取后在下一次保存时升级为 version 2", async (t) => {
-  const root = await fs.mkdtemp(join(tmpdir(), "hub-presets-migrate-"));
-  t.after(() => cleanupRoot(root));
-  await fs.mkdir(join(root, "presets"), { recursive: true });
-  const file = join(root, "presets", "presets.json");
-  await fs.writeFile(file, JSON.stringify({ version: 1, presets: [preset()] }), "utf8");
-  const store = createPresetsStore(root, logger);
-  await store.ready();
-  assert.equal(store.get().version, 2);
-  await store.save((draft) => {
-    draft.presets[0]!.name = "迁移";
+for (const version of [1, 2]) {
+  test(`旧版 v${version} 预设忽略 MCP 启停，读取不改文件，保存时只写现有类别`, async (t) => {
+    const root = await fs.mkdtemp(join(tmpdir(), "hub-presets-migrate-"));
+    t.after(() => cleanupRoot(root));
+    await fs.mkdir(join(root, "presets"), { recursive: true });
+    const file = join(root, "presets", "presets.json");
+    const enabled = { ...preset().enabled, mcp: ["legacy-server"] };
+    const prompt = version === 2 ? { enabled: true, content: "旧提示词" } : undefined;
+    const text = JSON.stringify({ version, presets: [{ ...preset(), enabled, prompt }] });
+    await fs.writeFile(file, text, "utf8");
+    const store = createPresetsStore(root, logger);
+    await store.ready();
+    assert.deepEqual(await fs.readdir(join(root, "presets")), ["presets.json"]);
+    assert.deepEqual(store.warnings, []);
+    assert.equal(await fs.readFile(file, "utf8"), text);
+    assert.deepEqual(store.get()[0]?.enabled, { prompts: [], skills: ["s1", "s2"] });
+    await store.save((draft) => {
+      draft[0]!.name = "迁移";
+    });
+    assert.equal(await fs.readFile(file, "utf8"), text);
+    const saved = JSON.parse(await fs.readFile(join(root, "presets", "presets.v3.json"), "utf8"));
+    assert.equal(saved.version, 3);
+    assert.deepEqual(saved.presets[0].enabled, { prompts: [], skills: ["s1", "s2"] });
+    assert.deepEqual(saved.presets[0].prompt, prompt);
+    const reopened = createPresetsStore(root, logger);
+    await reopened.ready();
+    assert.equal(reopened.get()[0]?.name, "迁移");
+    await reopened.save((presets) => presets.splice(0));
+    const empty = createPresetsStore(root, logger);
+    await empty.ready();
+    assert.deepEqual(empty.get(), []);
+    assert.equal(await fs.readFile(file, "utf8"), text);
   });
-  assert.equal(JSON.parse(await fs.readFile(file, "utf8")).version, 2);
-});
+}
 
 test("损坏文件先备份再按空配置启动", async (t) => {
   const root = await fs.mkdtemp(join(tmpdir(), "hub-presets-corrupt-"));
@@ -45,7 +66,7 @@ test("损坏文件先备份再按空配置启动", async (t) => {
     id: () => "abcdefgh-id",
   });
   await store.ready();
-  assert.deepEqual(store.get().presets, []);
+  assert.deepEqual(store.get(), []);
   assert.equal(store.warnings.length, 1);
   const files = await fs.readdir(join(root, "presets"));
   assert.equal(
@@ -54,13 +75,34 @@ test("损坏文件先备份再按空配置启动", async (t) => {
   );
 });
 
+test("新版预设损坏时保留备份，重启也不重新导入旧数据", async (t) => {
+  const root = await fs.mkdtemp(join(tmpdir(), "hub-presets-recover-"));
+  t.after(() => cleanupRoot(root));
+  const dir = join(root, "presets");
+  await fs.mkdir(dir);
+  const legacy = JSON.stringify({ version: 2, presets: [preset()] });
+  await fs.writeFile(join(dir, "presets.json"), legacy);
+  await fs.writeFile(join(dir, "presets.v3.json"), "broken");
+  const store = createPresetsStore(root, logger);
+  await store.ready();
+  assert.equal(store.warnings.length, 1);
+  const backup = (await fs.readdir(dir)).find((name) => name.startsWith("presets.v3.json.corrupt-"));
+  assert.ok(backup);
+  assert.equal(await fs.readFile(join(dir, backup), "utf8"), "broken");
+  assert.equal(await fs.readFile(join(dir, "presets.json"), "utf8"), legacy);
+  const reopened = createPresetsStore(root, logger);
+  await reopened.ready();
+  assert.deepEqual(reopened.get(), []);
+  assert.deepEqual(reopened.warnings, []);
+});
+
 function preset(): StoredPreset {
   return {
     id: "id",
     name: "工作",
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    enabled: { prompts: [], skills: ["s2", "s1", "s2"], mcp: [] },
+    enabled: { prompts: [], skills: ["s2", "s1", "s2"] },
   };
 }
 

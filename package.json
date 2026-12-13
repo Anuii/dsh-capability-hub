@@ -1,6 +1,6 @@
 {
   "name": "dsh-capability-hub",
-  "description": "DSH 能力中心：技能管理与 MCP 服务器管理（用 JSON 管理配置，由 DSH 官方 MCP 插件连接并注册工具）",
+  "description": "DSH 能力中心：管理提示词、技能与全局预设",
   "version": "0.11.1",
   "type": "module",
   "files": [
@@ -52,7 +52,8 @@
     "dsh",
     "dsh-plugin",
     "skills",
-    "mcp",
+    "prompts",
+    "presets",
     "cordis"
   ],
   "repository": {

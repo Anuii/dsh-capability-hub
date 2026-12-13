@@ -40,13 +40,6 @@ export function optionalBoolean(value: unknown, name: string): boolean | undefin
   return requireBoolean(value, name);
 }
 
-export function requireStringArray(value: unknown, name: string): string[] {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw badRequest("参数 " + name + " 必须是字符串数组。");
-  }
-  return value as string[];
-}
-
 /** 不是对象就当空对象（查询串、可省略的请求体）。 */
 export function recordOrEmpty(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

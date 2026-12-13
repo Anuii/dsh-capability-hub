@@ -110,18 +110,7 @@ export interface HealthPayload {
   profileDir: string;
   customSkillDirs: string[];
   bundledSkillDir: string | null;
-  /** DSH 官方 MCP 插件的加载情况（0.7.0 起；更早的宿主是 sdk 字段） */
-  mcpClient?: { status: string; version?: string; message?: string };
   modules: Array<{ name: string; status: string; routes: string[]; message?: string; loadMs?: number }>;
-  /** 每台 MCP 服务器的挂载摘要（0.7.0 起） */
-  mcpServers?: Array<{
-    name: string;
-    scope: string;
-    state: string;
-    toolCount: number;
-    sessions: number;
-    error?: string;
-  }>;
   /** pluginVersion：宿主半的插件版本（0.3.1 起；更早的宿主没有这个字段）。 */
   host: { dshVersion?: string; pluginVersion?: string; pid: number; nodeVersion: string; startedAt: string };
   /** 接线摘要。 */

@@ -1,4 +1,4 @@
-export type PresetCategory = "prompts" | "skills" | "mcp";
+export type PresetCategory = "prompts" | "skills";
 
 export type PresetEnabled = Record<PresetCategory, string[]>;
 
@@ -15,11 +15,6 @@ export interface StoredPreset {
   enabled: PresetEnabled;
   /** version 2 起保存全局提示词；旧预设缺省时保持只恢复启停。 */
   prompt?: PresetPrompt;
-}
-
-export interface PresetsFile {
-  version: 2;
-  presets: StoredPreset[];
 }
 
 export interface PresetItem {

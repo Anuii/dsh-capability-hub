@@ -66,7 +66,6 @@ export function createSkillsRemoteModule(
     skills: deps.skills,
     github,
     sources,
-    repos,
     fingerprints,
     catalog: createRepoCatalog({
       github,
@@ -77,7 +76,6 @@ export function createSkillsRemoteModule(
       meta,
       ...(options.now === undefined ? {} : { now: options.now }),
     }),
-    redactor,
     meta,
     now: options.now,
   });

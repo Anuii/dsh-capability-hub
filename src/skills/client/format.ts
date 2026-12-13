@@ -17,7 +17,6 @@ import type {
 } from "../contract/local.ts";
 import { t } from "./strings.ts";
 import type { BadgeTone } from "../../kit/index.ts";
-import type { FieldError } from "../../platform/contract/host.ts";
 import { errorCodeOf } from "../../platform/client/api.ts";
 
 /* ---------------- 技能根 ---------------- */

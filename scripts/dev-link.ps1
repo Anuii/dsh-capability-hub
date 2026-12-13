@@ -13,7 +13,7 @@
   从 package.json 读（支持 @scope/name 这类作用域包，安装位置相应变成 node_modules\@scope\name）。
   pnpm 就算顺着链接删，也只会删掉这些产物；源码目录从来不在任何链接的目标里。
   暂存目录放在 profile 目录内，是为了让模块解析的祖先链与 tgz 安装完全一致
-  （向上能找到 ~/.dsh/profiles/node_modules 里 DSH 自带的 @modelcontextprotocol/*）。
+  （向上能找到 ~/.dsh/profiles/node_modules 里 DSH 自带的 @deepseek-ai/*）。
 
   动作：
     status   显示依赖说明符、链接目标、暂存目录与仓库 lib 的哈希对比（默认）

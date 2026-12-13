@@ -30,8 +30,6 @@ export interface RemoteMenuProps {
   workspace: string | undefined;
   /** 写操作完成后刷新列表 */
   onChanged?: () => void;
-  /** 跳到回收站 */
-  onOpenTrash(): void;
   /** 一句结果反馈（走标签页的 Toast） */
   notify(text: string, tone?: "success"): void;
 }
@@ -49,7 +47,7 @@ const mirrorStore: MirrorStore = createMirrorStore(mirrorApi);
 
 /** ⋯ 菜单里的远程动作。 */
 export function useSkillsRemoteMenu(props: RemoteMenuProps): RemoteMenu {
-  const { skills, workspace, onChanged, onOpenTrash, notify } = props;
+  const { skills, workspace, onChanged, notify } = props;
   const state = useStoreState(remoteStore.state);
   const mirror = useStoreState(mirrorStore.state);
 

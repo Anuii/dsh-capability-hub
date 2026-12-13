@@ -7,7 +7,6 @@
  *
  * 宿主半 external：
  *   - @deepseek-ai/*            由 DSH 的模块解析拦截层从安装目录提供（不得打包）
- *   - @modelcontextprotocol/*   同上：DSH 自带的 MCP 客户端，运行时从宿主解析
  * 其余全部打包进产物，安装后零运行时依赖。
  *
  * 客户端半 external：平台种子表的 9 个键必须外置（否则会出现两份 React）；
@@ -38,7 +37,7 @@ const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const PACKAGE_ID = pkg.name;
 
 /** 宿主半外置（全部由 DSH 宿主提供）。 */
-const HOST_EXTERNALS = ["@deepseek-ai/*", "@modelcontextprotocol/*", "yaml", "node:*"];
+const HOST_EXTERNALS = ["@deepseek-ai/*", "yaml", "node:*"];
 
 /** 平台种子表（实表 9 项，F2-Q1）——必须 require，不能打包。 */
 const SEED_MODULES = [

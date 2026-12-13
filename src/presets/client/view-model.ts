@@ -5,9 +5,8 @@ export function presetSubtitle(preset: PresetView): string {
   const text = t("presets.row.counts", {
     prompts: preset.counts.prompts.enabled,
     skills: preset.counts.skills.enabled,
-    mcp: preset.counts.mcp.enabled,
   });
-  const missing = preset.counts.prompts.missing + preset.counts.skills.missing + preset.counts.mcp.missing;
+  const missing = preset.counts.prompts.missing + preset.counts.skills.missing;
   return missing === 0 ? text : text + " · " + t("presets.row.missing", { count: missing });
 }
 

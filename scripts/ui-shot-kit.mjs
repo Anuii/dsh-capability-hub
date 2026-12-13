@@ -342,7 +342,7 @@ FACTS.subtitleGone = await evaluate(
 FACTS.envCardNotOnPage = await evaluate("document.querySelector('[data-testid=capability-hub-env]') === null");
 FACTS.degradedBannerVisible = await evaluate("!!document.querySelector('[data-testid=capability-hub-degraded]')");
 FACTS.tabsMounted = await evaluate(
-  "JSON.stringify(['skills','mcp'].map((id) => !!document.querySelector('[data-testid=capability-hub-panel-' + id + ']')))",
+  "JSON.stringify(['prompts','skills','presets'].map((id) => !!document.querySelector('[data-testid=capability-hub-panel-' + id + ']')))",
 );
 await shot("ui0-06-shell-light.png");
 // 降级横幅：正常情况下它**不在**页面上；把 dev profile 的 devOverrides.failureDemo 打开后

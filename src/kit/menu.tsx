@@ -34,7 +34,7 @@ export interface MenuItem {
  * （直接给它的 data-testid 会被丢掉），走查脚本就没法稳定点到一个菜单项。包一层 span 之后
  * testid 落在真实 DOM 上，点它等于点菜单项（事件冒泡回 MenuItemButton）。
  */
-export function menuChildren(items: readonly MenuItem[], close: () => void): React.ReactElement[] {
+function menuChildren(items: readonly MenuItem[], close: () => void): React.ReactElement[] {
   return items.map((item, index) => (
     <MenuItemButton
       key={item.id ?? String(index)}

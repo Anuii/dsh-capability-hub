@@ -1,4 +1,3 @@
-import type { McpStore } from "../../mcp/config/store.ts";
 import type { PromptsFilesImpl } from "../../prompts/files/api.ts";
 import type { SkillsLocalApi } from "../../skills/contract/local.ts";
 import { errorText } from "../../shared/error-text.ts";
@@ -52,30 +51,6 @@ export function createSkillPresetAdapter(skills: SkillsLocalApi): PresetCategory
       const failures = await skills.setEnabledBatch(changes);
       const labels = new Map(items.map((item) => [item.id, item.label]));
       return failures.map(({ id, message }) => ({ id, label: labels.get(id) ?? id, message }));
-    },
-  };
-}
-
-export function createMcpPresetAdapter(store: McpStore): PresetCategoryAdapter {
-  return {
-    async list() {
-      await store.ready();
-      return store.get().servers.map((server) => ({
-        id: server.serverName,
-        label: server.serverName,
-        enabled: !server.disabled,
-      }));
-    },
-    async apply(enabledIds) {
-      const enabled = new Set(enabledIds);
-      await store.save((draft) => {
-        for (const server of draft.servers) {
-          if (typeof server.serverName !== "string") continue;
-          if (enabled.has(server.serverName)) delete server.disabled;
-          else server.disabled = true;
-        }
-      });
-      return [];
     },
   };
 }

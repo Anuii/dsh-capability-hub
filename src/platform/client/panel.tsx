@@ -1,17 +1,3 @@
-/**
- * 能力中心页面（页头 + 三标签 + 降级横幅 + 诊断模态框）。
- *
- * 【UI-0 外壳改造】按 docs/UI-DESIGN.md §2：
- *   - 页头只有「能力中心」（18/600），**去掉了副标题**；
- *   - 右侧一个「ⓘ」，点开模态框看原来的诊断信息；常驻的诊断卡片**从页面上移除**；
- *   - 只有某个模块降级 / mcp 工具退回桩时，页头下方才出现一条 warn 横幅；
- *   - 三个标签**同时挂载**，切换只改可见性 —— 搜索、筛选、滚动位置因此不会丢。
- *
- * 页面结构（自 上 而 下，UI-DESIGN §7 要求首屏常驻元素只有这些）：
- *   页头（标题 + ⓘ） → 标签 → [降级横幅] → 标签正文
- *
- * 开发预览：URL 带 ?hubKitPreview=1 时，正文位置换成 kit 预览面板（正式使用时看不到）。
- */
 import * as React from "react";
 import { Button, Modal } from "@deepseek-ai/dsh-client-ui-primitives";
 import { fetchHealth, type HealthPayload } from "./api.ts";
@@ -22,41 +8,16 @@ import { degradeInfo, hostVersionMismatch } from "./degrade.ts";
 import { HUB_VERSION } from "../../version.ts";
 import { Banner, KitPreview, searchFlag } from "../../kit/index.ts";
 import { SkillsTab } from "../../skills/client/index.tsx";
-import { McpTab } from "../../mcp/client/index.tsx";
 import { PromptsTab } from "../../prompts/client/index.tsx";
 import { PresetsTab } from "../../presets/client/index.tsx";
 import type { PanelTab, TabProps } from "./tab-props.ts";
-
-/** 标签 id（契约见 tab-props.ts，这里再导出一次方便老代码引用）。 */
-export type { PanelTab } from "./tab-props.ts";
 
 /** 标签定义（顺序即 UI 顺序）：0.9.0 起「提示词」在最左，也是默认打开的标签。 */
 const TABS: Array<{ id: PanelTab; labelKey: string }> = [
   { id: "prompts", labelKey: "tab.prompts" },
   { id: "skills", labelKey: "tab.skills" },
-  { id: "mcp", labelKey: "tab.mcp" },
   { id: "presets", labelKey: "tab.presets" },
 ];
-
-/** 外部（插件管理页的配置按钮）可以要求直达某个标签。 */
-let pendingTab: PanelTab | undefined;
-
-/** 请求页面切到某个标签（页面还没挂载时先记下）。 */
-export function requestTab(tab: PanelTab): void {
-  pendingTab = tab;
-  for (const listener of tabListeners) listener(tab);
-}
-
-const tabListeners = new Set<(tab: PanelTab) => void>();
-
-/** 订阅「直达标签」请求。 */
-export function onRequestTab(listener: (tab: PanelTab) => void): () => void {
-  tabListeners.add(listener);
-  if (pendingTab !== undefined) listener(pendingTab);
-  return () => {
-    tabListeners.delete(listener);
-  };
-}
 
 /** 是否处于 kit 预览模式（只认 URL 参数，正式使用时永远为 false）。 */
 export function kitPreviewEnabled(): boolean {
@@ -110,27 +71,7 @@ function DiagnosticsBody(props: {
     rows.push([tt("env.home"), health.homeDir]);
     rows.push([tt("env.dshHome"), health.dshHome]);
     rows.push([tt("env.hubHome"), health.hubHome]);
-    const client = health.mcpClient;
-    rows.push([
-      tt("env.mcpClient"),
-      client === undefined
-        ? "—"
-        : client.status === "loaded"
-          ? "v" + (client.version ?? "?")
-          : tt("status.degraded") + "：" + (client.message ?? ""),
-    ]);
     rows.push([tt("env.modules"), health.modules.map((m) => m.name + "=" + m.status).join("，")]);
-    const servers = health.mcpServers;
-    rows.push([
-      tt("env.mcpServers"),
-      servers === undefined
-        ? "—"
-        : tt("env.mcpServersCount", {
-            total: servers.length,
-            connected: servers.filter((server) => server.state === "connected").length,
-            tools: servers.reduce((sum, server) => sum + server.toolCount, 0),
-          }),
-    ]);
   }
   rows.push([tt("env.workspace"), props.workspace ?? tt("env.workspaceNone")]);
   return (
@@ -151,16 +92,10 @@ function DiagnosticsBody(props: {
   );
 }
 
-/**
- * 标签正文：四个标签各自在自己的目录里实现（src/skills/client|mcp|prompts|presets），
- * 外壳只负责按 TabProps 契约传值（见 tab-props.ts 与 docs/CLIENT-GUIDE.md 第 3 节）。
- */
 function TabBody({ tab, props }: { tab: PanelTab; props: TabProps }): React.ReactElement {
   switch (tab) {
     case "skills":
       return <SkillsTab {...props} />;
-    case "mcp":
-      return <McpTab {...props} />;
     case "prompts":
       return <PromptsTab {...props} />;
     case "presets":
@@ -168,12 +103,7 @@ function TabBody({ tab, props }: { tab: PanelTab; props: TabProps }): React.Reac
   }
 }
 
-/** 能力中心主页。 */
-export function CapabilityHubPage(props: Record<string, unknown>): React.ReactElement {
-  const useSessions = props.useSessions as SessionsHook | undefined;
-  const current = useCurrentSession(useSessions);
-  const [tab, setTab] = React.useState<PanelTab>(pendingTab ?? "prompts");
-  const [diagnosticsOpen, setDiagnosticsOpen] = React.useState(false);
+function useHealth() {
   const [health, setHealth] = React.useState<HealthPayload | undefined>(undefined);
   const [error, setError] = React.useState<string | undefined>(undefined);
   const [loading, setLoading] = React.useState<boolean>(true);
@@ -192,22 +122,83 @@ export function CapabilityHubPage(props: Record<string, unknown>): React.ReactEl
     );
   }, []);
   React.useEffect(() => refresh(), [refresh]);
-  React.useEffect(
-    () =>
-      onRequestTab((next) => {
-        pendingTab = undefined;
-        setTab(next);
-      }),
-    [],
-  );
+  return { health, error, loading, refresh };
+}
 
-  const preview = kitPreviewEnabled();
+function Notices({ health, openDiagnostics }: { health: HealthPayload | undefined; openDiagnostics(): void }) {
   const degrade = degradeInfo(health);
   const staleHost = hostVersionMismatch(health, HUB_VERSION);
-  const tabProps: TabProps = {
-    workspace: current.workspace,
-    openTab: setTab,
-  };
+  return (
+    <>
+      {staleHost === undefined ? null : (
+        <Banner tone="warn" testId="capability-hub-stale-host">
+          {tt("env.staleHost", { client: HUB_VERSION, host: staleHost })}
+        </Banner>
+      )}
+      {degrade === undefined ? null : (
+        <Banner
+          tone="warn"
+          testId="capability-hub-degraded"
+          action={{
+            label: tt("env.viewDetails"),
+            onClick: openDiagnostics,
+            testId: "capability-hub-degraded-details",
+          }}
+        >
+          {tt("env.degraded", { modules: degrade.degraded.join("、") })}
+        </Banner>
+      )}
+    </>
+  );
+}
+
+function TabPanels({ tab, workspace }: { tab: PanelTab; workspace: string | undefined }) {
+  if (kitPreviewEnabled()) return <KitPreview />;
+  // 同时挂载、只切可见性，保留各页的筛选和滚动位置。
+  return TABS.map((entry) => (
+    <div
+      key={entry.id}
+      className={styles.tabPane}
+      role="tabpanel"
+      id={"capability-hub-panel-" + entry.id}
+      aria-labelledby={"capability-hub-tab-" + entry.id}
+      hidden={tab !== entry.id}
+      data-testid={"capability-hub-panel-" + entry.id}
+    >
+      <TabBody tab={entry.id} props={{ workspace, active: tab === entry.id }} />
+    </div>
+  ));
+}
+
+function DiagnosticsModal(
+  props: ReturnType<typeof useHealth> & { workspace: string | undefined; open: boolean; onClose(): void },
+) {
+  const { open, onClose, refresh, health, error, loading, workspace } = props;
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={tt("env.title")}
+      closeLabel={tt("action.close")}
+      className={styles.diagModal}
+      contentClassName={styles.diagContent}
+      footer={
+        <Button variant="outline" data-testid="capability-hub-refresh" onClick={refresh}>
+          {tt("action.refresh")}
+        </Button>
+      }
+    >
+      <DiagnosticsBody health={health} error={error} loading={loading} workspace={workspace} />
+    </Modal>
+  );
+}
+
+export function CapabilityHubPage(props: Record<string, unknown>): React.ReactElement {
+  const useSessions = props.useSessions as SessionsHook | undefined;
+  const current = useCurrentSession(useSessions);
+  const [tab, setTab] = React.useState<PanelTab>("prompts");
+  const [diagnosticsOpen, setDiagnosticsOpen] = React.useState(false);
+  const diagnostics = useHealth();
   const closeDiagnostics = React.useCallback((): void => setDiagnosticsOpen(false), []);
   const openDiagnostics = React.useCallback((): void => setDiagnosticsOpen(true), []);
 
@@ -230,58 +221,14 @@ export function CapabilityHubPage(props: Record<string, unknown>): React.ReactEl
         <TabBar active={tab} onSelect={setTab} />
       </header>
       <div className={styles.content}>
-        {/* 升级后没重启：浏览器半已是新版本，宿主半还是旧的（新接口会 404）。 */}
-        {staleHost === undefined ? null : (
-          <Banner tone="warn" testId="capability-hub-stale-host">
-            {tt("env.staleHost", { client: HUB_VERSION, host: staleHost })}
-          </Banner>
-        )}
-        {/* 降级横幅：只在「某个模块降级」或「mcp 工具退回桩」时出现（UI-DESIGN §2）。 */}
-        {degrade === undefined ? null : (
-          <Banner
-            tone="warn"
-            testId="capability-hub-degraded"
-            action={{
-              label: tt("env.viewDetails"),
-              onClick: openDiagnostics,
-              testId: "capability-hub-degraded-details",
-            }}
-          >
-            {tt("env.degraded", { modules: degrade.degraded.join("、") })}
-          </Banner>
-        )}
-        {preview ? (
-          <KitPreview />
-        ) : (
-          TABS.map((entry) => (
-            <div
-              key={entry.id}
-              className={styles.tabPane}
-              role="tabpanel"
-              id={"capability-hub-panel-" + entry.id}
-              aria-labelledby={"capability-hub-tab-" + entry.id}
-              hidden={tab !== entry.id}
-              data-testid={"capability-hub-panel-" + entry.id}
-            >
-              <TabBody tab={entry.id} props={{ ...tabProps, active: tab === entry.id }} />
-            </div>
-          ))
-        )}
-        <Modal
+        <Notices health={diagnostics.health} openDiagnostics={openDiagnostics} />
+        <TabPanels tab={tab} workspace={current.workspace} />
+        <DiagnosticsModal
+          {...diagnostics}
+          workspace={current.workspace}
           open={diagnosticsOpen}
           onClose={closeDiagnostics}
-          title={tt("env.title")}
-          closeLabel={tt("action.close")}
-          className={styles.diagModal}
-          contentClassName={styles.diagContent}
-          footer={
-            <Button variant="outline" data-testid="capability-hub-refresh" onClick={refresh}>
-              {tt("action.refresh")}
-            </Button>
-          }
-        >
-          <DiagnosticsBody health={health} error={error} loading={loading} workspace={current.workspace} />
-        </Modal>
+        />
       </div>
     </div>
   );

@@ -9,7 +9,6 @@ import {
   rateLimitMessage,
   USER_AGENT,
 } from "../../../src/skills/remote/github.ts";
-import { readTarEntries } from "../../../src/skills/remote/tar.ts";
 import { Redactor, createRedactingLogger } from "../../../src/skills/remote/redact.ts";
 import { gzipResponse, jsonResponse, makeFakeFetch, makeLogger, tarGzOf } from "./helpers.ts";
 import { skillFixture } from "./tarfixture.ts";

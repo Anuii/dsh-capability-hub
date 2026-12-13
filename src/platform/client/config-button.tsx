@@ -7,8 +7,6 @@
  *   - owner 渲染两次：view="summary"（列表行摘要，仅在缺包描述时用）与
  *     view="page"（行自己的页面，带保存控件）。
  *   - 只有某个条目点名这一行时，该行的配置页才存在；因此注册要包在 ctx.slots.inject 里。
- *
- * 本按钮的行为：把面板切到「MCP 服务器」标签并打开能力中心。
  */
 import * as React from "react";
 import { HUB_PACKAGE } from "../../version.ts";
@@ -40,7 +38,6 @@ function Summary(): React.ReactElement {
   return <span data-testid="capability-hub-row-summary">{tt("config.summary")}</span>;
 }
 
-/** 行页面：一个「打开能力中心（MCP 服务器）」按钮。 */
 function RowPage({ layout }: { layout: LayoutFace | undefined }): React.ReactElement {
   return (
     <div className={styles.placeholder} data-testid="capability-hub-row-config">
@@ -48,10 +45,10 @@ function RowPage({ layout }: { layout: LayoutFace | undefined }): React.ReactEle
       <button
         type="button"
         className={styles.button}
-        data-testid="capability-hub-open-mcp"
-        onClick={() => openCapabilityHub(layout, "mcp")}
+        data-testid="capability-hub-open"
+        onClick={() => openCapabilityHub(layout)}
       >
-        {tt("config.openMcp")}
+        {tt("action.open")}
       </button>
     </div>
   );

@@ -140,7 +140,7 @@ test("缺 version 时补 3；version 保持原值不被改写", async () => {
 });
 
 test("写盘是原子写：不留下临时文件", async () => {
-  const { home, ctx, sources } = await setup();
+  const { home, sources } = await setup();
   await sources.upsert(
     { rootId: "user-agents", dirName: "grilling", path: "/tmp/g" },
     { skillId: "g", repo: "a/b", skillPath: "SKILL.md", store: "skill-lock" },
@@ -176,7 +176,7 @@ test("其他根写 hubHome/skills/sources.json（不碰 .agents）", async () =>
 });
 
 test("LockStash take/put：取出后条目消失，放回后原样恢复", async () => {
-  const { home, ctx, sources } = await setup();
+  const { home, sources } = await setup();
   const entry = await sources.stash.take({ rootId: "user-agents", dirName: "grilling", path: "/tmp/grilling" });
   assert.ok(entry && typeof entry === "object");
   assert.equal((entry as { source: string }).source, "mattpocock/skills");
@@ -192,7 +192,7 @@ test("LockStash take/put：取出后条目消失，放回后原样恢复", async
 });
 
 test("LockStash.take 对无条目技能返回 undefined，且不改动文件", async () => {
-  const { home, ctx, sources } = await setup();
+  const { home, sources } = await setup();
   const before = await fs.readFile(path.join(home, ".agents", ".skill-lock.json"), "utf8");
   const entry = await sources.stash.take({ rootId: "user-agents", dirName: "not-there", path: "/tmp/none" });
   assert.equal(entry, undefined);
@@ -200,7 +200,7 @@ test("LockStash.take 对无条目技能返回 undefined，且不改动文件", a
 });
 
 test("LockStash 对其他根是空操作（条目本就在我们自己的文件里）", async () => {
-  const { home, ctx, sources } = await setup();
+  const { home, sources } = await setup();
   const before = await fs.readFile(path.join(home, ".agents", ".skill-lock.json"), "utf8");
   assert.equal(await sources.stash.take({ rootId: "user-dsh", dirName: "x", path: "/tmp/x" }), undefined);
   await sources.stash.put({ rootId: "user-dsh", dirName: "x", path: "/tmp/x" }, { source: "a/b" });
@@ -217,7 +217,7 @@ test("lock 文件不存在时 take 返回 undefined 且不创建文件", async (
 });
 
 test("remove 删除条目，list 汇总 lock 与 hub 两处", async () => {
-  const { ctx, sources } = await setup();
+  const { sources } = await setup();
   await sources.upsert(
     { rootId: "user-dsh", dirName: "tool", path: "/tmp/tool" },
     { skillId: "user-dsh:tool", repo: "me/tool", skillPath: "SKILL.md", store: "hub" },

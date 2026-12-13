@@ -13,11 +13,7 @@
  *     要么经自己功能的 data.ts 调 `./api.ts`（见 docs/CLIENT-GUIDE.md 第 3、5 节）。
  */
 
-/**
- * 标签 id（顺序即界面上从左到右的顺序）。预设为第四个标签；
- * 0.9.0 起顺序改为 提示词 / 技能 / MCP，「提示词」还是默认打开的标签。
- */
-export type PanelTab = "skills" | "mcp" | "prompts" | "presets";
+export type PanelTab = "prompts" | "skills" | "presets";
 
 /** 标签页组件收到的 props（panel.tsx 传给它引入的每一个标签组件）。 */
 export interface TabProps {
@@ -29,9 +25,4 @@ export interface TabProps {
   workspace: string | undefined;
   /** 当前标签是否正在显示；重新激活时用它刷新被预设改写的开关状态。 */
   active?: boolean;
-  /**
-   * 切换到另一个标签页（标签之间互相跳转用）。
-   * 外壳保证这个回调稳定可调用，且在任意标签里都能用。
-   */
-  openTab(tab: PanelTab): void;
 }

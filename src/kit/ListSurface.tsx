@@ -25,8 +25,7 @@ export function ListSurface(props: { children?: React.ReactNode; testId?: string
 /**
  * 分组：标题行（次要色小字 + 等宽 meta + 右侧计数 / 标记）+ 行容器。
  *
- * `title` 可选：**不传时整条标题行都不渲染**，但面板外观（圆角 / 边框 / 底色）照旧——
- * MCP 页只有一组服务器，标题行纯属噪音（UI-DESIGN §1「一处一事」）。
+ * `title` 可选：**不传时整条标题行都不渲染**，但面板外观（圆角 / 边框 / 底色）照旧。
  */
 export function ListGroup(props: {
   title?: React.ReactNode;
@@ -190,7 +189,7 @@ export interface ListRowProps {
   note?: { text: string; title?: string; testId?: string; muted?: boolean };
   trailing?: React.ReactNode;
   hoverActions?: RowAction[];
-  /** 传入任意节点即渲染成拖动把手（MCP 页用）。 */
+  /** 传入任意节点即渲染成拖动把手。 */
   dragHandle?: boolean | React.ReactNode;
   onOpen?(): void;
   selected?: boolean;

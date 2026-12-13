@@ -1,6 +1,6 @@
 # PRIMITIVES — 宿主 UI 组件与主题变量参考
 
-> 面向 `dsh-capability-hub` 两个标签页（技能 / MCP，MCP 页底部含「运行中」区域）的作者。
+> 面向 `dsh-capability-hub` 各标签页的作者。
 > 结论来自 asar 内**已发布产物**的静态阅读（无类型声明可读，props 一律从 JSDoc 与解构签名还原）。版本：`@deepseek-ai/dsh-client-ui-primitives` 0.2.0-rc.2，DSH 0.2.0-rc.2 / Windows。
 
 ## 路径速记（下文全部用这三个别名）
@@ -155,7 +155,7 @@ props：`label`（可选，气泡文字；空串 = 只显示快捷键；可传 r
 ### Pill — `[PRIM]:3230-3248`
 `active`（默认 false）、`onClick`、`className`、`children`。**给 `onClick` 时渲染 button，否则渲染静态 span** —— 这是它与 `Tag` 的核心差别（README:78：尺寸也决定用法，Pill 可坐在 24px 文本行上）。
 ~~~tsx
-<Pill active={tab === "mcp"} onClick={() => setTab("mcp")}>{t("mcpServers")}</Pill>
+<Pill active={tab === "skills"} onClick={() => setTab("skills")}>{t("tab.skills")}</Pill>
 ~~~
 
 ### StateDot — `[PRIM]:3052-3095`
@@ -218,7 +218,7 @@ README:80：它固定 24px 高、标题与内容**并排**；"名字压在描述
 `code`（**必填**）、`lang`、`streaming`、`className`、`contentRef`、`lineNumbers`（默认 false）、`showHeader`（默认 true）、`copyLabel`、`copiedLabel`、`toolbarLabels`（开启共享卡头与间距）、`wrap`。
 owner 自带语言与复制工具条时设 `showHeader={false}`（README:67）。**导出名是 `CodeBlock`，不是 `CodeCard`。**
 
-### RiskConfirmation — `[PRIM]:5269-5312`（**敏感操作确认，MCP 页会用到**）
+### RiskConfirmation — `[PRIM]:5269-5312`（**敏感操作确认**）
 `open`、`title`、`description`、`acknowledgeLabel`、`cancelLabel`、`closeLabel`、`confirmLabel`、`acknowledged`、`disabled`（默认 false）、`onAcknowledgedChange`、`onCancel`、`onConfirm`。
 主操作在 `acknowledged` 为真前不可用（`[PRIM]:5272`）。真实调用点：`dsh-client-ui-permission-presets\lib\client.js:419-434`。
 ~~~tsx
@@ -232,7 +232,7 @@ owner 自带语言与复制工具条时设 `showHeader={false}`（README:67）�
 ### PathLabel — `[PRIM]:3337-3380`
 `path`（**必填**）、`className`、`...attributes`（透传到外层 span）。目录弱化、文件名突出、悬停显示完整路径；放不下时左缘渐隐（README:53）。
 ~~~tsx
-<PathLabel path="C:/Users/you/.dsh/mcp.json" />
+<PathLabel path="~/.dsh/AGENTS.md" />
 ~~~
 
 ### MarkdownText / MarkdownDelegateProvider — `[PRIM]:11789`、`[PRIM]:11034`

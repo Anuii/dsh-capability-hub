@@ -13,16 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { createSkillsRemoteModule } from "../../../src/skills/remote/module.ts";
 import { GitHubClient } from "../../../src/skills/remote/github.ts";
-import {
-  archiveInstalledHash,
-  jsonResponse,
-  makeCtx,
-  makeFakeApi,
-  makeLogger,
-  makeTempDir,
-  tarGzOf,
-} from "./helpers.ts";
-import { buildTarGz, skillFixture } from "./tarfixture.ts";
+import { makeCtx, makeFakeApi, makeLogger, makeTempDir } from "./helpers.ts";
 
 const live = process.env["RUN_LIVE"] === "1";
 

@@ -24,7 +24,7 @@ import { errorText } from "../../../shared/error-text.ts";
 import { fieldErrorsOf } from "../../../platform/client/api.ts";
 import type { FieldError } from "../../../platform/contract/host.ts";
 import type { MirrorTestResult, SkillsRemoteSettings } from "../../contract/remote.ts";
-import type { DirectStatus, MirrorCapabilities } from "../../../shared/network.ts";
+import type { DirectStatus, MirrorCapabilities } from "../../contract/network.ts";
 
 /* ---------------- 纯规则 ---------------- */
 

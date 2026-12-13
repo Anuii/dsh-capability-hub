@@ -40,7 +40,7 @@ import {
   type MatchContext,
 } from "../../../src/skills/client/format.ts";
 import { workspaceQuery } from "../../../src/skills/client/data.ts";
-import { makeList, makeSkill, makeTrashItem, diag, root } from "./fixtures.ts";
+import { makeList, makeSkill, makeTrashItem, root } from "./fixtures.ts";
 import { errorText } from "../../../src/shared/error-text.ts";
 import { errorCodeOf, fieldErrorsOf } from "../../../src/platform/client/api.ts";
 

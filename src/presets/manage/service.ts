@@ -44,7 +44,7 @@ export class PresetsService {
   async list(): Promise<PresetsListResult> {
     const { items, prompt } = await this.capture();
     return {
-      presets: this.store.get().presets.map((preset) => presetView(preset, items, prompt)),
+      presets: this.store.get().map((preset) => presetView(preset, items, prompt)),
       warnings: this.store.warnings,
     };
   }
@@ -62,8 +62,8 @@ export class PresetsService {
         prompt,
       };
       await this.store.save((draft) => {
-        assertUnique(draft.presets, name);
-        draft.presets.push(preset);
+        assertUnique(draft, name);
+        draft.push(preset);
       });
       return { preset: presetView(preset, items, prompt) };
     });
@@ -74,7 +74,7 @@ export class PresetsService {
       const { items, prompt } = await this.capture();
       const enabled = captureEnabled(items);
       await this.store.save((draft) => {
-        const preset = requiredPreset(draft.presets, id);
+        const preset = requiredPreset(draft, id);
         preset.enabled = enabled;
         preset.prompt = prompt;
         preset.updatedAt = this.now().toISOString();
@@ -86,8 +86,8 @@ export class PresetsService {
   rename(id: string, name: string): Promise<PresetResult> {
     return this.exclusive(async () => {
       await this.store.save((draft) => {
-        assertUnique(draft.presets, name, id);
-        const preset = requiredPreset(draft.presets, id);
+        assertUnique(draft, name, id);
+        const preset = requiredPreset(draft, id);
         preset.name = name;
         preset.updatedAt = this.now().toISOString();
       });
@@ -98,16 +98,16 @@ export class PresetsService {
   remove(id: string): Promise<Record<string, never>> {
     return this.exclusive(async () => {
       await this.store.save((draft) => {
-        const index = draft.presets.findIndex((item) => item.id === id);
+        const index = draft.findIndex((item) => item.id === id);
         if (index < 0) throw notFound("找不到这个预设。");
-        draft.presets.splice(index, 1);
+        draft.splice(index, 1);
       });
       return {};
     });
   }
 
   async getPromptContent(id: string): Promise<PresetPromptContentResult> {
-    const preset = requiredPreset(this.store.get().presets, id);
+    const preset = requiredPreset(this.store.get(), id);
     if (preset.prompt !== undefined) return { prompt: preset.prompt, managed: true };
     return { prompt: await this.promptAdapter.capture(), managed: false };
   }
@@ -115,7 +115,7 @@ export class PresetsService {
   savePromptContent(id: string, prompt: PresetPrompt): Promise<PresetResult> {
     return this.exclusive(async () => {
       await this.store.save((draft) => {
-        const preset = requiredPreset(draft.presets, id);
+        const preset = requiredPreset(draft, id);
         preset.prompt = prompt;
         preset.updatedAt = this.now().toISOString();
       });
@@ -125,7 +125,7 @@ export class PresetsService {
 
   apply(id: string): Promise<PresetApplyResult> {
     return this.exclusive(async () => {
-      const preset = requiredPreset(this.store.get().presets, id);
+      const preset = requiredPreset(this.store.get(), id);
       const categories = PRESET_CATEGORIES.filter((category) => category !== "prompts" || preset.prompt === undefined);
       const jobs = categories.map((category) => this.applyCategory(category, preset));
       if (preset.prompt !== undefined) jobs.push(this.applyPrompt(preset.prompt));
@@ -140,16 +140,12 @@ export class PresetsService {
   }
 
   private async currentItems(): Promise<PresetItems> {
-    const [prompts, skills, mcp] = await Promise.all([
-      this.adapters.prompts.list(),
-      this.adapters.skills.list(),
-      this.adapters.mcp.list(),
-    ]);
-    return { prompts, skills, mcp };
+    const [prompts, skills] = await Promise.all([this.adapters.prompts.list(), this.adapters.skills.list()]);
+    return { prompts, skills };
   }
 
   private async one(id: string): Promise<PresetResult> {
-    const preset = requiredPreset(this.store.get().presets, id);
+    const preset = requiredPreset(this.store.get(), id);
     const { items, prompt } = await this.capture();
     return { preset: presetView(preset, items, prompt) };
   }
@@ -186,12 +182,12 @@ export function assertUnique(presets: StoredPreset[], name: string, exceptId?: s
   }
 }
 
-function requiredPreset(presets: StoredPreset[], id: string): StoredPreset {
+function requiredPreset(presets: readonly StoredPreset[], id: string): StoredPreset {
   const preset = presets.find((item) => item.id === id);
   if (preset === undefined) throw notFound("找不到这个预设。");
   return preset;
 }
 
 function categoryLabel(category: PresetCategory): string {
-  return category === "prompts" ? "全局提示词" : category === "skills" ? "用户级技能" : "MCP";
+  return category === "prompts" ? "全局提示词" : "用户级技能";
 }

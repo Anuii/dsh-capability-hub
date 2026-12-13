@@ -12,9 +12,8 @@ test("快照只记录启用 ID，并排序去重", () => {
       { id: "s2", label: "s2", enabled: true },
       { id: "off", label: "off", enabled: false },
     ],
-    mcp: [],
   };
-  assert.deepEqual(captureEnabled(items), { prompts: ["p"], skills: ["s1", "s2"], mcp: [] });
+  assert.deepEqual(captureEnabled(items), { prompts: ["p"], skills: ["s1", "s2"] });
 });
 
 test("内容预设同时比较正文和启用状态", () => {
@@ -23,10 +22,10 @@ test("内容预设同时比较正文和启用状态", () => {
     name: "工作",
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    enabled: { prompts: [], skills: [], mcp: [] },
+    enabled: { prompts: [], skills: [] },
     prompt: { enabled: true, content: "A" },
   };
-  const items: PresetItems = { prompts: [], skills: [], mcp: [] };
+  const items: PresetItems = { prompts: [], skills: [] };
   const different = presetView(preset, items, { enabled: true, content: "B" });
   assert.equal(different.currentMatch, false);
   assert.equal(different.promptContentDiffers, true);
@@ -41,7 +40,7 @@ test("未记录的新项目关闭才算匹配，缺失记录跳过并计数", ()
     name: "工作",
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
-    enabled: { prompts: ["missing"], skills: ["s1"], mcp: [] },
+    enabled: { prompts: ["missing"], skills: ["s1"] },
   };
   const items: PresetItems = {
     prompts: [],
@@ -49,7 +48,6 @@ test("未记录的新项目关闭才算匹配，缺失记录跳过并计数", ()
       { id: "s1", label: "s1", enabled: true },
       { id: "new", label: "new", enabled: false },
     ],
-    mcp: [],
   };
   const view = presetView(preset, items);
   assert.equal(view.currentMatch, true);

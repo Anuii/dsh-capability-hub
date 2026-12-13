@@ -20,7 +20,7 @@ import {
   isMirroredUrl,
 } from "../../../src/skills/remote/github.ts";
 import { archiveInstalledHash, jsonResponse, readTree, tarGzOf, writeTree } from "./helpers.ts";
-import { repoArchive, skillFixture } from "./tarfixture.ts";
+import { skillFixture } from "./tarfixture.ts";
 import { buildTreeFixture, fixtureHash, rawRoutes, tarGzHash, treeRoutes } from "./treefixture.ts";
 import { buildRemoteEnv, callsMatching, lockEntry } from "./env.ts";
 import type { FixtureEntry } from "./tarfixture.ts";

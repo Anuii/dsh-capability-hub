@@ -7,12 +7,9 @@
  *   - main（keyed，root）：注册已占用的 key 会替换该占位者；reserved "conversation" 归会话。
  *   - 两个 slot 都由别的插件声明，注册一律包在 ctx.slots.inject 里：等 owner 出现再注册，
  *     owner 永不出现时页面只是缺席，而不是让插件启动失败。
- *
- * 直达标签（D-A2）：插件管理页那一行的「配置」按钮只负责把面板切到 MCP 标签；
- * 具体实现见 config-button.tsx。
  */
 import * as React from "react";
-import { CapabilityHubPage, requestTab, type PanelTab } from "./panel.tsx";
+import { CapabilityHubPage } from "./panel.tsx";
 import { t as tt } from "./strings.ts";
 
 /** 侧栏行与 main 面板共用的 id。 */
@@ -60,13 +57,7 @@ export interface LayoutFace {
   selectPanel?(panelId: string | null): void;
 }
 
-/**
- * 注册侧栏行与中央面板。
- * @param slots ctx.slots
- * @param layout ctx.get("layout")（可能为 undefined）
- * @returns 解绑函数
- */
-export function registerCapabilityHubPanel(slots: SlotsFace, layout: LayoutFace | undefined): () => void {
+export function registerCapabilityHubPanel(slots: SlotsFace): () => void {
   const disposers: Array<() => void> = [];
   try {
     disposers.push(
@@ -107,13 +98,7 @@ export function registerCapabilityHubPanel(slots: SlotsFace, layout: LayoutFace 
   };
 }
 
-/**
- * 打开能力中心面板；可选直达某个标签。
- * @param layout layout 服务面
- * @param tab 目标标签（省略则沿用上一次）
- */
-export function openCapabilityHub(layout: LayoutFace | undefined, tab?: PanelTab): void {
-  if (tab !== undefined) requestTab(tab);
+export function openCapabilityHub(layout: LayoutFace | undefined): void {
   try {
     layout?.selectPanel?.(PANEL_ID);
   } catch (error) {

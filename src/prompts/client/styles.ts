@@ -33,7 +33,7 @@ const promptsSheet = defineSheet(
     // 分组里的一行说明（没有工作区 / 这一组还没有提示词）：与行同样的左右留白。
     ".chpr_treeNote{padding:12px 16px;font-size:12.5px;line-height:18px;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l1);list-style:none}",
     ".chpr_treeNote:first-child{border-top:none}",
-    // 详情抽屉：等宽多行文本框（与 MCP 的 JSON 编辑同一形态）。
+    // 详情抽屉：等宽多行文本框。
     ".chpr_editorWrap{display:flex;flex-direction:column;gap:8px;min-width:0}",
     '.chpr_editor{width:100%;min-height:340px;box-sizing:border-box;resize:vertical;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,"Cascadia Mono",Consolas,Menlo,ui-monospace,monospace);font-size:12px;line-height:18px}',
     // 新建对话框：位置选项。

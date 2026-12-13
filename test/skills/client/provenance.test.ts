@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeProvenance, provenanceNote } from "../../../src/skills/client/remote/provenance.ts";
 import { t } from "../../../src/skills/client/strings.ts";
-import type { DataProvenance } from "../../../src/shared/network.ts";
+import type { DataProvenance } from "../../../src/skills/contract/network.ts";
 
 /** 本地时间 2026-01-02 03:04 的 ISO（避免时区把断言弄歪）。 */
 const AT = new Date(2026, 0, 2, 3, 4, 5).toISOString();
@@ -53,20 +53,49 @@ test("direct / 没有来源：安静，不显示任何小字", () => {
   assert.equal(provenanceNote(undefined), undefined);
 });
 
-test("正常形状原样保留；route 不认识、不是对象就整条丢掉", () => {
+test("三条路都归一化：direct / mirror / cache", () => {
+  assert.deepEqual(normalizeProvenance({ route: "direct", at: AT }), { route: "direct", at: AT });
   assert.deepEqual(normalizeProvenance({ route: "cache", at: AT }), { route: "cache", at: AT });
   assert.deepEqual(normalizeProvenance({ route: "mirror", at: AT, mirrorHost: "ghfast.top" }), {
     route: "mirror",
     at: AT,
     mirrorHost: "ghfast.top",
   });
-  assert.deepEqual(normalizeProvenance({ route: "mirror", at: AT, mirrorHost: "   " }), { route: "mirror", at: AT });
-  assert.deepEqual(normalizeProvenance({ route: "cache" }), { route: "cache", at: "" }, "at 缺失留空串，不崩");
-  assert.equal(normalizeProvenance({ route: "卫星" }), undefined);
-  assert.equal(normalizeProvenance({ at: AT }), undefined);
+});
+
+test("不是对象、未知 route 都整条丢掉", () => {
   assert.equal(normalizeProvenance(null), undefined);
-  assert.equal(normalizeProvenance("cache"), undefined);
   assert.equal(normalizeProvenance(undefined), undefined);
+  assert.equal(normalizeProvenance("cache"), undefined);
+  assert.equal(normalizeProvenance(42), undefined);
+  assert.deepEqual(normalizeProvenance([]), undefined, "数组没有 route 字段");
+  assert.equal(normalizeProvenance({ at: AT }), undefined);
+  assert.equal(normalizeProvenance({ route: "卫星", at: AT }), undefined);
+  assert.equal(normalizeProvenance({ route: "Cache", at: AT }), undefined, "route 区分大小写");
+});
+
+test("空白 at 留空串，脏字段不崩", () => {
+  assert.deepEqual(normalizeProvenance({ route: "cache" }), { route: "cache", at: "" });
+  assert.deepEqual(normalizeProvenance({ route: "cache", at: "   " }), { route: "cache", at: "" });
+  assert.deepEqual(normalizeProvenance({ route: "cache", at: 42 }), { route: "cache", at: "" });
+  assert.deepEqual(normalizeProvenance({ route: "direct", at: ` ${AT} ` }), { route: "direct", at: AT });
+});
+
+test("非法 mirrorHost 不带出来（空白 / 非字符串都不算主机名）", () => {
+  const dirty: unknown[] = [
+    { route: "mirror", at: AT, mirrorHost: "   " },
+    { route: "mirror", at: AT, mirrorHost: 7 },
+    { route: "mirror", at: AT },
+    { route: "mirror", at: AT, mirrorHost: null },
+  ];
+  for (const raw of dirty) {
+    assert.deepEqual(normalizeProvenance(raw), { route: "mirror", at: AT }, JSON.stringify(raw));
+  }
+  assert.deepEqual(normalizeProvenance({ route: "mirror", at: AT, mirrorHost: "  ghfast.top  " }), {
+    route: "mirror",
+    at: AT,
+    mirrorHost: "ghfast.top",
+  });
 });
 
 test("归一化之后再出文案：脏数据只会少一行字，不会抛错", () => {

@@ -18,9 +18,7 @@ function health(overrides: { modules?: Array<{ name: string; status: string }> }
     profileDir: "P",
     customSkillDirs: [],
     bundledSkillDir: null,
-    mcpClient: { status: "loaded", version: "0.2.0" },
     modules: (overrides.modules ?? [{ name: "health", status: "ok" }]).map((module) => ({ ...module, routes: [] })),
-    mcpServers: [],
     host: { pid: 1, nodeVersion: "24", startedAt: "" },
     wiring: { lockStashBound: true, notes: [] },
     serverTime: "",
@@ -31,21 +29,21 @@ test("health 还没到时不显示横幅", () => {
   assert.equal(degradeInfo(undefined), undefined);
 });
 
-test("一切正常时不显示横幅（还没配置服务器也不算降级）", () => {
+test("一切正常时不显示横幅", () => {
   assert.equal(degradeInfo(health({})), undefined);
 });
 
-test("有模块降级时列出模块名（DSH 官方 MCP 插件加载不了时就是 mcp-runtime 降级）", () => {
+test("有模块降级时列出模块名", () => {
   const info = degradeInfo(
     health({
       modules: [
         { name: "health", status: "ok" },
-        { name: "mcp-config", status: "degraded" },
-        { name: "mcp-runtime", status: "degraded" },
+        { name: "skills-local", status: "degraded" },
+        { name: "skills-remote", status: "degraded" },
       ],
     }),
   );
-  assert.deepEqual(info, { degraded: ["mcp-config", "mcp-runtime"] });
+  assert.deepEqual(info, { degraded: ["skills-local", "skills-remote"] });
 });
 
 test("升级后没重启：宿主与浏览器半版本不一致时给出提示；一致、开发构建或没有 health 时不提示", () => {

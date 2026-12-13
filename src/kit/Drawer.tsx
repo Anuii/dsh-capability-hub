@@ -26,7 +26,7 @@ const FOCUSABLE = [
 ].join(",");
 
 /** 在抽屉内部收集可聚焦元素（跳过不可见与 aria-hidden 的）。 */
-export function focusablesIn(root: ParentNode): HTMLElement[] {
+function focusablesIn(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((node) => {
     if (node.getAttribute("aria-hidden") === "true") return false;
     const style = node.ownerDocument.defaultView?.getComputedStyle(node);

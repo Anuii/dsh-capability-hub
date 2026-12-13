@@ -24,7 +24,7 @@ import {
 } from "../../../src/skills/client/remote/mirror-model.ts";
 import { t } from "../../../src/skills/client/strings.ts";
 import type { MirrorTestResult, SkillsRemoteSettings } from "../../../src/skills/contract/remote.ts";
-import type { DirectStatus, MirrorCapabilities } from "../../../src/shared/network.ts";
+import type { DirectStatus, MirrorCapabilities } from "../../../src/skills/contract/network.ts";
 
 function setup(
   options: {

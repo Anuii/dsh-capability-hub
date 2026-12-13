@@ -1,16 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  createMcpPresetAdapter,
   createPromptContentAdapter,
   createPromptPresetAdapter,
   createSkillPresetAdapter,
 } from "../../../src/platform/host/preset-adapters.ts";
 import type { PromptsFilesImpl } from "../../../src/prompts/files/api.ts";
 import type { SkillsLocalApi } from "../../../src/skills/contract/local.ts";
-import type { McpStore } from "../../../src/mcp/config/store.ts";
-import { toEffectiveConfig } from "../../../src/mcp/config/schema.ts";
-import type { RawMcpConfigFile } from "../../../src/mcp/contract/config.ts";
 
 test("提示词适配器只读写全局层，项目层完全不动", async () => {
   const global = { id: "global", displayPath: "global", disabled: false };
@@ -80,37 +76,6 @@ test("预设只提交变化的技能，保留失败项原始名称和明细", as
     },
   } as unknown as SkillsLocalApi);
   assert.deepEqual(await adapter.apply(["user-agents:b"]), [{ id: "user-agents:c", label: "c", message: "已移走" }]);
-});
-
-test("MCP 适配器一次保存全部启停，保留秘密字段和其他配置", async () => {
-  const raw: RawMcpConfigFile = {
-    version: 1,
-    servers: [
-      { serverName: "a", transport: "stdio", command: "node", env: { TOKEN: "a-secret" } },
-      {
-        serverName: "b",
-        transport: "streamable-http",
-        url: "https://example.invalid",
-        headers: { Authorization: "b-secret" },
-      },
-    ],
-  };
-  let saves = 0;
-  const store = {
-    ready: async () => {},
-    get: () => toEffectiveConfig(raw),
-    save: async (mutator: (draft: RawMcpConfigFile) => void) => {
-      saves += 1;
-      mutator(raw);
-    },
-  } as unknown as McpStore;
-  const adapter = createMcpPresetAdapter(store);
-  await adapter.apply(["a"]);
-  assert.equal(saves, 1);
-  assert.equal(raw.servers[0]?.disabled, undefined);
-  assert.equal(raw.servers[1]?.disabled, true);
-  assert.equal(raw.servers[0]?.env?.TOKEN, "a-secret");
-  assert.equal(raw.servers[1]?.headers?.Authorization, "b-secret");
 });
 
 test("提示词内容适配器应用时才写正文，并沿用当前版本和启停", async () => {

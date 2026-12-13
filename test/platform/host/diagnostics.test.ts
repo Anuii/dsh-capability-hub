@@ -21,8 +21,6 @@ const HEALTH_KEYS = [
   "homeDir",
   "host",
   "hubHome",
-  "mcpClient",
-  "mcpServers",
   "modules",
   "ok",
   "packageRoot",
@@ -72,13 +70,9 @@ function makeDeps(overrides: Partial<RuntimeDiagnosticsDeps> = {}): RuntimeDiagn
     ctx: makeContext(),
     hostCtx: {},
     config: {},
-    mcpClient: { status: "failed", message: "MCP 客户端不可用" },
     yaml: { status: "failed", message: "yaml 不可用" },
     routes: () => ({ "POST z/last": route, "GET health": route }),
-    modules: () => [{ name: "mcp-runtime", status: "degraded", routes: [], message: "缺少依赖", at: NOW }],
-    mcpServers: () => [
-      { name: "docs", scope: "global", state: "failed", tools: [{ name: "search" }], sessions: 0, error: "连接失败" },
-    ],
+    modules: () => [{ name: "skills-local", status: "degraded", routes: [], message: "缺少依赖", at: NOW }],
     registration: () => ({ paths: ["/api/dsh-capability-hub/health"], error: "connection 未就绪" }),
     wiring: () => ({ lockStashBound: false, notes: ["LockStash 未绑定"] }),
     ...overrides,
@@ -112,23 +106,17 @@ test("创建时不读取晚初始化的 registration，首次快照才现取", (
 
 test("完整快照与 health 投影保持字段形状，并隐藏官方实现对象", async () => {
   const deps = makeDeps({
-    mcpClient: { status: "loaded", version: "4.5.6", plugin: { Config: () => ({}) } },
     yaml: { status: "loaded", source: "import", version: "1.2.3", yaml: {} as never },
   });
   const diagnostics = createRuntimeDiagnostics(deps, recordingAdapter());
   const snapshot = diagnostics.snapshot();
   assert.equal(snapshot.observedAt, NOW);
   assert.deepEqual(snapshot.routes, ["GET health", "POST z/last"]);
-  assert.deepEqual(snapshot.mcpClient, { status: "loaded", version: "4.5.6" });
   assert.deepEqual(snapshot.yaml, { status: "loaded", source: "import", version: "1.2.3" });
-  assert.deepEqual(snapshot.mcpServers, [
-    { name: "docs", scope: "global", state: "failed", toolCount: 1, sessions: 0, error: "连接失败" },
-  ]);
 
   const health = await healthOf(deps, diagnostics);
   assert.deepEqual(Object.keys(health).sort(), HEALTH_KEYS);
   assert.equal(health.serverTime, NOW);
-  assert.deepEqual(health.mcpClient, snapshot.mcpClient);
   assert.deepEqual(health.yaml, snapshot.yaml);
   assert.deepEqual(health.registration, {
     registered: ["/api/dsh-capability-hub/health"],
@@ -157,8 +145,6 @@ test("boot 只投影原有字段，开发开关关闭时不探测服务", async 
   assert.equal(adapter.writes[0]?.path, join(deps.ctx.hubHome, "boot.json"));
   const report = JSON.parse(adapter.writes[0]!.content) as Record<string, unknown>;
   assert.deepEqual(Object.keys(report).sort(), [
-    "mcpClient",
-    "mcpServers",
     "modules",
     "pid",
     "plugin",

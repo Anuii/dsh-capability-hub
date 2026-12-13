@@ -86,7 +86,7 @@ export function installApplier(ctx: unknown): void {
   if (slots === undefined) {
     diagnostics.errors.push("slots: 服务缺失，页面未注册");
   } else {
-    step("panel", () => disposers.push(registerCapabilityHubPanel(slots, layout)));
+    step("panel", () => disposers.push(registerCapabilityHubPanel(slots)));
     step("row-config", () => disposers.push(registerRowConfig(slots, layout)));
   }
 

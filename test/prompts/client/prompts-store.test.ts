@@ -392,7 +392,7 @@ test("回收站：恢复后列表与回收站都重读；彻底删除与清空�
 });
 
 test("回收站恢复：成功后自己发提示「已恢复…」（界面不再自己补 Toast）", async () => {
-  const { store, setTrash } = setup();
+  const { store } = setup();
   store.setWorkspace("C:\\proj");
   await store.reloadAll();
   const item = store.state.get().trash?.[0];

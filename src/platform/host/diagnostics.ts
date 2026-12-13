@@ -7,14 +7,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HUB_VERSION } from "../../version.ts";
-import type { RuntimeServerView } from "../../mcp/contract/runtime.ts";
 import { errorText } from "../../shared/error-text.ts";
 import type { RouteTable } from "../contract/host.ts";
 import { compositionTree, type EntryTreeNode } from "./composition.ts";
 import { safeGet } from "./host-ctx.ts";
 import type { PlatformConfig } from "./hub-context.ts";
-import type { McpClientLoadState } from "./mcp-client-loader.ts";
-import type { ModuleStatus } from "./modules.ts";
+import type { ModuleStatus, WiringSnapshot } from "./modules.ts";
 import { readPromptSettings } from "./prompt-settings.ts";
 import { scanSkillRoots, type SkillProviderScan } from "./skill-roots.ts";
 import type { PlatformContext } from "./types.ts";
@@ -45,28 +43,6 @@ export function skillSourceDiagnostics(
   return { skillProviders: scan, tree, bundledEnv: typeof bundled === "string" && bundled !== "" ? bundled : null };
 }
 
-export interface WiringSnapshot {
-  /** skills-local ← skills-remote.lockStash 是否绑定成功。 */
-  lockStashBound: boolean;
-  /** 接线过程中的中文说明。 */
-  notes: string[];
-}
-
-export interface McpServerHealth {
-  name: string;
-  scope: string;
-  state: string;
-  toolCount: number;
-  sessions: number;
-  error?: string;
-}
-
-export type McpClientView = McpClientLoadState extends infer S
-  ? S extends { plugin: unknown }
-    ? Omit<S, "plugin">
-    : S
-  : never;
-
 export type YamlView = YamlLoadState extends infer S ? (S extends { yaml: unknown } ? Omit<S, "yaml"> : S) : never;
 
 export interface HostDiagnostics {
@@ -80,10 +56,8 @@ export interface HostDiagnostics {
 export interface RuntimeDiagnosticsSnapshot {
   observedAt: string;
   routes: string[];
-  mcpClient: McpClientView;
   yaml: YamlView;
   modules: ModuleStatus[];
-  mcpServers: McpServerHealth[];
   registeredPaths: string[];
   registrationError?: string;
   wiring: WiringSnapshot;
@@ -96,11 +70,9 @@ export interface RuntimeDiagnosticsDeps {
   ctx: PlatformContext;
   hostCtx: unknown;
   config: PlatformConfig;
-  mcpClient: McpClientLoadState;
   yaml: YamlLoadState;
   routes(): RouteTable;
   modules(): ModuleStatus[];
-  mcpServers(): RuntimeServerView[];
   registration(): { paths: string[]; error?: string };
   wiring(): WiringSnapshot;
 }
@@ -152,12 +124,6 @@ function readDshVersion(): string | undefined {
   }
 }
 
-function mcpClientView(state: McpClientLoadState): McpClientView {
-  return state.status === "loaded"
-    ? { status: "loaded", ...(state.version === undefined ? {} : { version: state.version }) }
-    : state;
-}
-
 function yamlView(state: YamlLoadState): YamlView {
   return state.status === "loaded"
     ? {
@@ -166,17 +132,6 @@ function yamlView(state: YamlLoadState): YamlView {
         ...(state.version === undefined ? {} : { version: state.version }),
       }
     : state;
-}
-
-function serverHealth(server: RuntimeServerView): McpServerHealth {
-  return {
-    name: server.name,
-    scope: server.scope,
-    state: server.state,
-    toolCount: server.tools.length,
-    sessions: server.sessions,
-    ...(server.error === undefined ? {} : { error: server.error }),
-  };
 }
 
 function hostDiagnostics(startedAt: string): HostDiagnostics {
@@ -200,10 +155,8 @@ function createSnapshotReader(
     return {
       observedAt: adapter.now().toISOString(),
       routes: Object.keys(deps.routes()).sort(),
-      mcpClient: mcpClientView(deps.mcpClient),
       yaml: yamlView(deps.yaml),
       modules: deps.modules(),
-      mcpServers: deps.mcpServers().map(serverHealth),
       registeredPaths: registration.paths,
       ...(registration.error === undefined ? {} : { registrationError: registration.error }),
       wiring: deps.wiring(),
@@ -234,9 +187,7 @@ function bootReportOf(
     startedAt: snapshot.host.startedAt,
     writtenAt: snapshot.observedAt,
     routes: snapshot.routes,
-    mcpClient: snapshot.mcpClient,
     modules: snapshot.modules,
-    mcpServers: snapshot.mcpServers,
     registeredPaths: snapshot.registeredPaths,
     ...(snapshot.registrationError === undefined ? {} : { registrationError: snapshot.registrationError }),
     wiring: snapshot.wiring,

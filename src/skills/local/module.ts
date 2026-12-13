@@ -6,7 +6,6 @@
  * { ok:false, error:{ code, message, details? } }。
  */
 
-import { badRequest } from "../../shared/errors.ts";
 import { asRecord, optionalString, requireString, requireBoolean, optionalBoolean } from "../../shared/request.ts";
 import { createSkillsLocalImpl, type SkillsLocalDeps, type SkillsLocalImpl } from "./api.ts";
 import type { HubContext, HubModule, RouteHandler } from "../../platform/contract/host.ts";

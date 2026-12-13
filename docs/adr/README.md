@@ -13,5 +13,5 @@
 | [0007](0007-runtime-layout.md) | ~~MCP 懒加载运行时按职责分文件，对外入口不变~~ **已被 [0010](0010-official-mcp-client.md) 取代** |
 | [0008](0008-feature-rules.md) | 同一功能的宿主与界面共用一份纯规则（`src/<功能>/rules/`） |
 | [0009](0009-direct-mcp-tools.md) | ~~去掉懒加载网关：每个 MCP 工具直接注册成 DSH 工具~~ **已被 [0010](0010-official-mcp-client.md) 取代** |
-| [0010](0010-official-mcp-client.md) | MCP 运行时改用官方 `@deepseek-ai/dsh-mcp-client`（全局一份 / 按会话挂载） |
-| [0011](0011-preset-category-adapters.md) | 预设编排通过外壳注入的提示词 / 技能 / MCP 类别适配器协作 |
+| [0010](0010-official-mcp-client.md) | ~~MCP 运行时改用官方客户端~~ **已由 [D-A8](../DECISIONS.md) 取代** |
+| [0011](0011-preset-category-adapters.md) | 预设编排通过外壳注入的提示词 / 技能类别适配器协作 |

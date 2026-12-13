@@ -536,6 +536,17 @@ test("D-B19 5b：事件回调抛异常绝不影响请求本身", async () => {
 
 /* ===================== 6. 路由接线 ===================== */
 
+test("保存和自检都会拒绝非字符串镜像地址，不改写已有设置", async () => {
+  const env = await buildRemoteEnv({ settings: { version: 1, githubMirror: MIRROR } });
+  for (const key of ["POST skills/settings", "POST skills/settings/test-mirror"]) {
+    await assert.rejects(env.call(key, { body: { githubMirror: 42 } }), {
+      code: "VALIDATION",
+      message: /githubMirror/,
+    });
+  }
+  assert.equal((await env.readSettings()).githubMirror, MIRROR);
+});
+
 test("D-B19 6a：test-mirror 返回 { ok, ms, direct, mirror }（ok 仍是「下载可用」）", async () => {
   const env = await buildRemoteEnv({
     routes: [

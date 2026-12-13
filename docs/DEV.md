@@ -50,7 +50,7 @@
 
 `lib\` 与 `node_modules\` 都在 `.gitignore` 里，是构建产物，不进版本库。构建用 esbuild：
 
-- 宿主半入口 `src\platform\host\index.ts` → `lib\index.js`（ESM；DSH 自带的 `@modelcontextprotocol/*`、`yaml`、`@deepseek-ai/*` 外置，运行时从 DSH 加载）；
+- 宿主半入口 `src\platform\host\index.ts` → `lib\index.js`（ESM；DSH 自带的 `yaml`、`@deepseek-ai/*` 外置，运行时从 DSH 加载）；
 - 客户端半入口 `src\platform\client\index.tsx` → `lib\client.js`，由 `scripts\client-wrapper.mjs` 套进 DSH 的
   「懒加载 CJS 工厂」（`window.__ModuleLoader__.load({ id, factory })`），React 等宿主种子模块外置。
 
@@ -78,23 +78,7 @@ CRLF 技能的启停只改一行）。快照不属于本仓库，指向你自己
 
 测试全程只读源目录：它先复制到 `os.tmpdir()` 下的临时目录，再在副本上操作。
 
-### 2.3 MCP 运行时的真实验证
-
-0.7.0 起 MCP 服务器由 DSH 官方插件 `dsh-mcp-client` 连接（ADR-0010），它只能在 DSH 进程里挂载，
-所以自研运行时的 Electron-as-node 集成测试已删除。单测（`test/mcp/runtime/runtime.test.ts`）用假的插件作用域验挂载规则；
-真实连接由测试 profile 里的冒烟脚本（第 7 节）与 `scripts/ui-walk-mcp.mjs` 验证：
-夹具服务器 `test/mcp/runtime/fixtures/fake-mcp-server.mjs` 被官方插件连上、5 个工具（含参数写法复杂的 pick）全部注册。
-
-前提与覆盖：
-
-| 环境变量 | 用途 | 默认 |
-|---|---|---|
-| `T3B_NODE` | 被拉起的 MCP 服务器子进程用的 node | 依次试 `DSH_NODE` → 真正的 node → `PATH` 上的 `node`（脚本自己跑在 Electron-as-node 下，不能拿它当子进程的解释器） |
-| `T3B_DSH_NODE_MODULES` | `app.asar` 内的 `node_modules` 路径 | 由 `%LOCALAPPDATA%` 推导 |
-
-找不到 DSH 安装目录时脚本打印一行提示并以「跳过」退出（不是失败）。
-
-### 2.4 YAML 对拍
+### 2.3 YAML 对拍
 
 0.4.0 起 frontmatter 用的就是 DSH 自带的 yaml（ADR-0006）。这个脚本守住两件事：开发用的 devDependency `yaml` 与 DSH 安装目录里的版本相同；本插件切出的 frontmatter 区段与取值与 DSH 直接解析的结果逐样本一致：
 
@@ -105,7 +89,7 @@ CRLF 技能的启停只改一行）。快照不属于本仓库，指向你自己
 退出码：0 = 全部一致；1 = 有样本不一致；2 = 跳过（找不到官方 Electron 可执行文件）。
 可用 `DSH_ELECTRON_EXE` 覆盖可执行文件路径。
 
-### 2.5 离线宿主性能基准
+### 2.4 离线宿主性能基准
 
 在包根运行 `node scripts/bench-hub.mjs <技能数> <轮数> <应用预设时切换的技能数>`。
 第三个参数可省略，默认为技能数减一。每轮先手动停用第一个技能，预设只切换其余技能中的指定数量。
@@ -116,12 +100,12 @@ CRLF 技能的启停只改一行）。快照不属于本仓库，指向你自己
     node scripts/bench-hub.mjs 256 3 1
     node scripts/bench-hub.mjs 256 3 255
 
-每轮新建临时目录并装配宿主模块。计时从并发请求提示词、技能、来源、MCP、预设列表开始，
-依次执行查看和保存提示词、切换 MCP 配置、查看和停用技能、刷新列表、刷新仓库发现、
+每轮新建临时目录并装配宿主模块。计时从并发请求提示词、技能、来源、预设列表开始，
+依次执行查看和保存提示词、查看和停用技能、刷新列表、刷新仓库发现、
 检查更新、应用预设、再次刷新。脚本校验已安装标记、更新结论、预设匹配和最终启停清单。
 预置的目录指纹与上游一致，检查更新应只访问一次目录树。GitHub 归档和目录树使用内存夹具。
 耗时包含路由处理、响应 JSON 序列化和反序列化、文件读写与刷盘，不含准备夹具、浏览器渲染、
-DSH 启动、网络延迟和 MCP 实际连接。
+DSH 启动和网络延迟。
 
 用相同脚本、机器、Node 版本和参数分别运行两个版本。每个场景的加速比取旧版 `total` 中位数除以
 新版 `total` 中位数。分段中位数用于定位瓶颈，不能相加替代总耗时。不同规模和切换数量应分别报告。
@@ -246,8 +230,7 @@ tgz 方式：
   由 `build.mjs --also-out` 与 `dev-link.ps1` 写入；被 pnpm 清空也只需再 `sync` 一次。
   上面的结论就是用它复现的：`disable` 之后暂存目录被清空，仓库文件数与字节数不变。
 - 它放在 profile 目录内，模块解析的祖先链与 tgz 安装完全一致（向上能找到
-  `~/.dsh/profiles/node_modules`），宿主外置的 `@deepseek-ai/*`、`@modelcontextprotocol/*` 照常解析；
-  link 方式下 `smoke-stage-b.ps1` 同样 11/11。
+  `~/.dsh/profiles/node_modules`），宿主外置的 `@deepseek-ai/*` 和 `yaml` 照常解析。
 - 不要手工把 `link:`（或指向目录的 `file:`）写进任何 profile；只用 `dev-link.ps1 enable`。
 - `dev-link.ps1` 拒绝 desktop profile：Desktop 一律装 tgz，安装、升级由使用者本人在插件页完成。
 
@@ -276,17 +259,12 @@ tgz 方式：
           enabled: true
           homeDir: '<仓库根>/.dev/home'   # 把 homeDir 钉到夹具，别动真实用户目录
           failureDemo: false                # true = 打开两个「故意失败」的演示模块
-          failModules: []                   # 例如 ['mcp-config'] = 强制该模块装载失败
-          registryFixture: true            # MCP Registry 走固定夹具、完全不联网（走查 / 截图用）
+          failModules: []                   # 例如 ['skills-local'] = 强制该模块装载失败
 
 - `homeDir`：把 `~/.agents`、`~/.dsh` 换成一个可随时删掉的夹具目录；
-- `registryFixture`：MCP 页「从 Official Registry 搜索」返回两条固定夹具（一条 streamable-http
-  远程、一条带必填 env 的 npm 包），**一次网络请求都不发**。registry 的 search 实测 10–60 秒，
-  走查与截图不该等它；**只有 `enabled: true` 时才生效**，包内 `cordis.patch.yml` 绝不写它；
 - `failureDemo` / `failModules`：验证「永不失败外壳」的降级链——每个功能模块独立 try/catch，
   失败只降级不影响其余模块。改完 `restart`，再用 `scripts\smoke.ps1 -Path health` 看效果。
   期望：目标模块 `degraded` 且带中文原因，**依赖它的下游也 degraded**，其余模块与 DSH 不受影响；
-  `tool.description` 退回桩实现并写明原因（`wiring.runtimeSource = "stub"`）。
   验证完把两个开关改回 `false` / `[]` 再 restart。
 
 校验合成结果：`dsh --profile <你的测试 profile> --dump-config`（会打印
@@ -338,15 +316,12 @@ HttpOnly + SameSite=Strict 的签名 cookie（绑定 Host 头的 authority）。
     curl.exe -s -o NUL -c jar.txt "http://127.0.0.1:19411/?token=<令牌>"
     curl.exe -s -b jar.txt "http://127.0.0.1:19411/api/dsh-capability-hub/health"
 
-端到端冒烟（技能 / MCP 配置 / 连接 / health 全链路）：
+端到端冒烟（技能 / health 全链路）：
 
     pwsh -NoProfile -File scripts\smoke-stage-b.ps1
 
 依次跑 skills/list → skills/view → set-enabled 停用再启用（逐行 diff + SHA256 证明「除那一行外
-字节不变」）→ mcp/config → upsert 一个指向 `test\mcp\runtime\fixtures\fake-mcp-server.mjs` 的
-stdio 服务器 → 轮询 health 的 mcpServers 到 state = connected 且 toolCount > 0 → 确认 mcp/runtime 与
-mcp/runtime/reconnect 已 404（0.9.0 起删除了运行状态接口）→ health → skills/github-auth（**只打印 mode**）→
-删掉测试服务器恢复原状。
+字节不变」）→ health（四个模块均为 ok）→ skills/github-auth（**只打印 mode**）。
 失败以非零退出码结束，末行是 `SMOKE-STAGE-B-RESULT pass=N fail=0`。
 
 ### 路由必须注册到 `ctx.connection.fetch`
@@ -363,7 +338,7 @@ Host/Origin 信任闸 + browser-auth 是 `dsh-client-connection` 注册的 **pre
 
 ### 接线状态怎么看
 
-`GET health` 里的 `mcpClient`（官方 MCP 插件加载情况）、`mcpServers`（每台服务器的挂载状态与工具数）、
+`GET health` 里的 `yaml`（技能解析依赖）、`modules`（模块状态）与
 `wiring`（`lockStashBound`、`notes`）。开发开关（devOverrides.enabled）打开时，启动报告
 `<hubHome>/boot.json` 的 `skillSources` 记录技能目录是怎么来的：`skillProviders`（逐来源的贡献、
 预设表达式的推导过程 `presetResolve`）、`tree`（组合树结构快照）、`bundledEnv`。推导规则见 `src/platform/host/skill-roots.ts`。
@@ -378,12 +353,12 @@ Host/Origin 信任闸 + browser-auth 是 `dsh-client-connection` 注册的 **pre
 
 ## 8. 启动报告 boot.json
 
-外壳每次启动（以及路由注册、首轮 MCP 挂载结束时）会把一份小 JSON 覆盖写到 `<hubHome>/boot.json`（夹具下即
+外壳启动及延迟注册路由时会把一份小 JSON 覆盖写到 `<hubHome>/boot.json`（夹具下即
 `.dev\home\.dsh\storages\dsh-capability-hub\boot.json`），只记关键信息：
 
     plugin / version / profileName / pid / startedAt / writtenAt（最后一次重写的时间）
     routes / registeredPaths / registrationError
-    mcpClient / modules / mcpServers（每台服务器的 scope、state、toolCount、error）/ wiring
+    modules / wiring
     开发开关打开时另有：services（逐项探测 connection、webServer、tools ... 是否可见）、skillSources（技能目录来源）
 
 **为什么需要它**：降级状态本来只暴露在 `GET health` 上，但「路由都没注册成功」时 health
@@ -396,7 +371,6 @@ Host/Origin 信任闸 + browser-auth 是 `dsh-client-connection` 注册的 **pre
     node scripts\ui-shot.mjs --out <仓库根>\.dev\shots
     node scripts\ui-shot-kit.mjs --out <仓库根>\.dev\shots\ui0
     node scripts\ui-shot-pages.mjs [--suffix v2]               # 真实页面的亮色 / 暗色验收截图（UI-DESIGN 第 5 节）
-    node scripts\ui-walk-mcp.mjs                               # MCP 页操作走查：粘贴 JSON 添加、连上、重新连接、启停、JSON 编辑、删除
     node scripts\ui-walk-skills.mjs                            # 技能「来源」走查：手动登记、取消登记（不联网）
     node scripts\ui-walk-presets.mjs                           # 预设页走查：保存、正文独立编辑与覆盖确认、往返应用、新增项关闭、更新、重命名、删除、无 temp
     node scripts\ui-walk-prompts.mjs                           # 提示词页走查：改一行保存、回收站恢复、停用启用（只动「全局」那一行的夹具文件）
@@ -405,10 +379,10 @@ Host/Origin 信任闸 + browser-auth 是 `dsh-client-connection` 注册的 **pre
 点开侧栏「能力中心」→ 依次切各标签（每步一张 PNG）→ 读取 DOM 事实写成 `facts.json`。
 `ui-shot-kit.mjs` 额外拍 kit 预览的亮色 / 暗色 / 悬停 / 抽屉态（kit 预览只在开发构建里有：`node build.mjs --dev`，`dev-link.ps1` 默认就是）。
 `ui-shot-pages.mjs` 拍技能页（默认 / 展开 DSH 内置并悬停）、仓库视图（默认 / 展开仓库列表并勾选）、
-MCP 页、「添加服务器」（粘贴 JSON）与服务器抽屉、预设页 / 新建对话框 / 当前匹配列表 / 提示词编辑器 / 覆盖确认，
+提示词页及详情抽屉、预设页 / 新建对话框 / 当前匹配列表 / 提示词编辑器 / 覆盖确认，
 亮色暗色各一张，并在 `pages-facts.json` 里统计每行未悬停时可见的控件数与彩色元素。
 
-`ui-walk-mcp.mjs` / `ui-walk-skills.mjs` / `ui-walk-presets.mjs` / `ui-walk-prompts.mjs` 用真实点击走一遍 MCP 页 / 技能「来源」/ 预设页 / 提示词页
+`ui-walk-skills.mjs` / `ui-walk-presets.mjs` / `ui-walk-prompts.mjs` 用真实点击走一遍 技能「来源」/ 预设页 / 提示词页
 （期望末行 `UI-WALK-…-RESULT pass=N fail=0`），只改夹具数据，结束时撤销自己做的改动。
 `ui-walk-prompts.mjs` 只碰「全局」那一行（测试 profile 里是 `devOverrides.homeDir` 指向的 `.dev/home/.dsh/AGENTS.md`），
 绝不在「当前工作区」组里编辑 / 新建 / 启停——那一组指向使用者真实项目里的 AGENTS.md；夹具文件不存在时它会先新建并保留。
@@ -463,8 +437,11 @@ DSH 网页端每次加载都会读 localStorage 的 `dsh.sessions.current`：指
       cordis.patch.yml       插件交给 DSH 的装配声明（只 insert，不写 config）
       package.json           files 白名单 = 打包内容
       src/
-        host/                宿主半：平台外壳 + skills-local / skills-remote / mcp-config / mcp-runtime / presets-manage
-        client/              客户端半：外壳、技能 / MCP / 提示词 / 预设四个标签页、共用 UI kit
+        platform/            宿主与客户端外壳
+        skills/              技能（本地与远程）
+        prompts/             提示词
+        presets/             全局预设
+        kit/、shared/        界面组件与共享工具
       test/                  node:test 单测 + 夹具
       scripts/               开发脚本：打包、测试 profile、link 暂存、热同步、冒烟、截图
       docs/                  开发文档、客户端指南、宿主 primitives 参考、设计决策
@@ -485,5 +462,4 @@ DSH 网页端每次加载都会读 localStorage 的 `dsh.sessions.current`：指
 | `test` | 只改测试 |
 | `chore` | 构建、脚本、版本号等杂项 |
 
-范围用模块名，例如 `skills-local`、`skills-remote`、`mcp-config`、`mcp-runtime`、`platform`、`ui`、`kit`。示例：`fix(skills-remote): 拒绝 tar 包内的越界路径`。
-
+范围用模块名，例如 `skills-local`、`skills-remote`、`prompts-files`、`presets-manage`、`platform`、`ui`、`kit`。示例：`fix(skills-remote): 拒绝 tar 包内的越界路径`。

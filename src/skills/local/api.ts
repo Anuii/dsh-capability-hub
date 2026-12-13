@@ -11,7 +11,7 @@ import path from "node:path";
 import { badRequest, conflict, internal, notFound, readOnly } from "../../shared/errors.ts";
 import { isDirectory, readFileBytes, readFileText, statOrUndefined, walkEntries } from "./fsx.ts";
 import { errorText } from "../../shared/error-text.ts";
-import { atomicWriteFile, removePath } from "../../shared/node/fsx.ts";
+import { atomicWriteFile } from "../../shared/node/fsx.ts";
 import { mapLimited } from "../../shared/node/map-limited.ts";
 import { createFrontmatter, type Frontmatter } from "./frontmatter/index.ts";
 import type { YamlLib } from "../contract/yaml.ts";

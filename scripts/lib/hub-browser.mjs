@@ -3,7 +3,7 @@
  *
  *   const hub = await launchHubBrowser({ port: 19411 });
  *   await hub.open(""); await hub.openHub();
- *   await hub.clickTestId("capability-hub-tab-mcp");
+ *   await hub.clickTestId("capability-hub-tab-prompts");
  *   ...
  *   hub.close();
  *

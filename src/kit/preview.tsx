@@ -79,7 +79,7 @@ export function KitPreview(): React.ReactElement {
       />
       <ListRow
         testId="kit-row-3"
-        title="mcp-manager"
+        title="project-notes"
         subtitle="SKILL.md 解析失败：frontmatter 第 4 行缺少冒号"
         badges={[
           <Badge tone="danger" key="e">
@@ -90,7 +90,7 @@ export function KitPreview(): React.ReactElement {
           <Switch
             checked={false}
             disabled
-            label="启用 mcp-manager"
+            label="启用 project-notes"
             title="该技能无法加载，开关已锁定"
             onChange={() => undefined}
           />
@@ -186,7 +186,7 @@ export function KitPreview(): React.ReactElement {
       <ListRow
         testId="kit-row-10"
         title="drag-and-drop"
-        subtitle="cmd /c npx -y some-mcp-server --stdio"
+        subtitle="~/.agents/skills/drag-and-drop/SKILL.md"
         subtitleMono
         dragHandle
         trailing={<Switch checked label="启用 drag-and-drop" onChange={() => undefined} />}
@@ -257,7 +257,7 @@ export function KitPreview(): React.ReactElement {
           testId="kit-banner"
           action={{ label: "查看详情", onClick: () => undefined, testId: "kit-banner-action" }}
         >
-          部分功能不可用：mcp-runtime
+          部分功能不可用：skills-remote
         </Banner>
       </div>
       <div className={kit.previewBand}>
@@ -283,7 +283,7 @@ export function KitPreview(): React.ReactElement {
           <ListGroup testId="kit-group-untitled">
             <ListRow
               testId="kit-row-11"
-              title="只有一组时不给标题（MCP 页的用法）"
+              title="只有一组时不给标题"
               trailing={<Switch checked label="启用无标题分组示例" onChange={() => undefined} />}
             />
           </ListGroup>

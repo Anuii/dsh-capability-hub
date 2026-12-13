@@ -1,5 +1,5 @@
 /**
- * 加载 DSH 自带的 yaml 库（ADR-0006，与 MCP SDK 同一做法：D-A4，不打包进插件）。
+ * 加载 DSH 自带的 yaml 库（ADR-0006，不打包进插件）。
  *
  * 要的是 DSH **判断技能能否加载时用的那一份**：先找到 DSH 的 @deepseek-ai/dsh-skill-filesystem，
  * 再从它所在的位置 require("yaml")——不受 profile 里其他插件顺带装的 yaml 影响。找不到时退回普通的

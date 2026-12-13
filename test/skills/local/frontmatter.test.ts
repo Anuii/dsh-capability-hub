@@ -30,18 +30,6 @@ function diag(
   return found;
 }
 
-/** 断言：除允许变化的那一行外，其余每一行的原始字节完全一致。 */
-function assertOnlyLinesChanged(before: Buffer, after: Buffer, allowed: number[]): void {
-  const a = sliceLines(before);
-  const c = sliceLines(after);
-  assert.equal(c.length, a.length, "行数不应变化");
-  for (let i = 0; i < a.length; i += 1) {
-    if (allowed.includes(i)) continue;
-    assert.equal(after.subarray(0, 0).length, 0);
-    assert.equal(c[i].text, a[i].text, "第 " + i + " 行不应变化");
-  }
-}
-
 test("CRLF 文件改一行后除该行外逐字节相同", () => {
   const before = b("---\r\nname: demo\r\ndescription: hello\r\n---\r\n\r\n# body\r\n");
   const r = rewriteDisableModelInvocation(before, false);

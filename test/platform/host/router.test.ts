@@ -24,7 +24,7 @@ import {
   routePath,
 } from "../../../src/platform/host/router.ts";
 import type { ConnectionFace, FetchRoute, RouterLogger } from "../../../src/platform/host/router.ts";
-import { ModuleRegistry, createFeatureModuleEntries, makeFeatureState } from "../../../src/platform/host/modules.ts";
+import { ModuleRegistry, createFeatureModuleEntries, bindSkillLockStash } from "../../../src/platform/host/modules.ts";
 import type { HubContext, HubLogger, RouteTable } from "../../../src/platform/contract/host.ts";
 
 /** 全字段日志面：技能模块会 logger.info.bind(...)，少一个字段就降级（回归用例里要装载真实模块）。 */
@@ -257,22 +257,25 @@ test("回归：真实路由表的形状（同路径 GET + POST skills/settings�
   };
   const registry = new ModuleRegistry(ctx, {});
   try {
-    // 与外壳 createShell 的第 2 步同源：六个真实模块按依赖顺序装载，路由表就是它们填出来的。
     await registry.loadAll(
       createFeatureModuleEntries({
-        ctx,
-        mcpClient: { status: "loaded", plugin: { Config: (input: unknown) => input, apply: () => {} } as never },
-        root: {} as never,
-        listTools: () => [],
         yaml: { status: "loaded", yaml: YAML, source: "import" },
-        state: makeFeatureState(),
         hostCtx: {},
       }),
     );
-    assert.deepEqual(registry.degraded(), [], "五个模块都该正常装载，路由表才是完整的");
+    assert.deepEqual(bindSkillLockStash(registry, logger), { lockStashBound: true, notes: [] });
+    assert.deepEqual(registry.degraded(), []);
+    assert.deepEqual(
+      registry.statuses().map(({ name }) => name),
+      ["skills-local", "skills-remote", "prompts-files", "presets-manage"],
+    );
 
     const table = registry.routes();
     const keys = Object.keys(table);
+    assert.deepEqual(
+      keys.filter((key) => key.includes(" mcp/")),
+      [],
+    );
     assert.ok(keys.includes("GET skills/settings"), "真实路由表里要有 GET skills/settings");
     assert.ok(keys.includes("POST skills/settings"), "真实路由表里要有 POST skills/settings");
     assert.ok(keys.includes("GET prompts/list"), "真实路由表里要有提示词的八条路由");

@@ -8,7 +8,7 @@ import type {
   StoredPreset,
 } from "../contract/presets.ts";
 
-export const PRESET_CATEGORIES: readonly PresetCategory[] = ["prompts", "skills", "mcp"];
+export const PRESET_CATEGORIES: readonly PresetCategory[] = ["prompts", "skills"];
 
 export function normalizeIds(ids: readonly string[]): string[] {
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
@@ -18,7 +18,6 @@ export function captureEnabled(items: PresetItems): PresetEnabled {
   return {
     prompts: enabledIds(items.prompts),
     skills: enabledIds(items.skills),
-    mcp: enabledIds(items.mcp),
   };
 }
 
@@ -35,7 +34,6 @@ export function presetView(preset: StoredPreset, items: PresetItems, currentProm
           ? categoryCount(preset.enabled.prompts, items.prompts)
           : promptCount(preset.prompt, items.prompts),
       skills: categoryCount(preset.enabled.skills, items.skills),
-      mcp: categoryCount(preset.enabled.mcp, items.mcp),
     },
     currentMatch: PRESET_CATEGORIES.every((category) => {
       if (category === "prompts" && preset.prompt !== undefined) {

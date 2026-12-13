@@ -16,7 +16,7 @@ import { readJsonFile, writeJsonFile } from "./fsx.ts";
 import { validation } from "../../shared/errors.ts";
 import type { HubContext } from "../../platform/contract/host.ts";
 import type { SkillsRemoteSettings } from "../contract/remote.ts";
-import type { DirectStatus, MirrorCapabilities } from "../../shared/network.ts";
+import type { DirectStatus, MirrorCapabilities } from "../contract/network.ts";
 
 export const SETTINGS_VERSION = 1;
 

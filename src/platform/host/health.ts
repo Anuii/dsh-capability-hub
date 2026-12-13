@@ -37,10 +37,8 @@ function healthView(deps: HealthDeps): Record<string, unknown> {
     packageRoot: ctx.packageRoot,
     customSkillDirs: ctx.customSkillDirs,
     bundledSkillDir: ctx.bundledSkillDir ?? null,
-    mcpClient: snapshot.mcpClient,
     yaml: snapshot.yaml,
     modules: snapshot.modules.map(healthModuleStatus),
-    mcpServers: snapshot.mcpServers,
     registration: {
       registered: snapshot.registeredPaths,
       ...(snapshot.registrationError === undefined ? {} : { error: snapshot.registrationError }),

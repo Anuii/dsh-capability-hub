@@ -12,12 +12,10 @@ import { lockFilePath } from "../src/skills/remote/lockstore.ts";
 import { fingerprintKey, fingerprintsFilePath } from "../src/skills/remote/fingerprints.ts";
 import { hashFiles, recordedHash } from "../src/skills/remote/hash.ts";
 import { reposFilePath } from "../src/skills/remote/repos.ts";
-import { createMcpConfigModule } from "../src/mcp/config/module.ts";
 import { createPromptsFilesModule } from "../src/prompts/files/module.ts";
 import { createPresetsManageModule } from "../src/presets/manage/module.ts";
 import { readPromptSettings } from "../src/platform/host/prompt-settings.ts";
 import {
-  createMcpPresetAdapter,
   createPromptContentAdapter,
   createPromptPresetAdapter,
   createSkillPresetAdapter,
@@ -38,8 +36,7 @@ const names = Array.from({ length: count }, (_, i) => "demo-" + i);
 const id = (name) => "user-agents:" + name;
 const content = (name, disabled) => skillMd(name, "示例技能 " + name, ["disable-model-invocation: " + disabled]);
 
-async function fixture(area) {
-  const ctx = makeCtx(area);
+async function prepareSkills(area, ctx) {
   const files = [];
   const lock = {};
   const fingerprints = {};
@@ -75,6 +72,12 @@ async function fixture(area) {
   await writeFile(fingerprintsFilePath(ctx), JSON.stringify({ version: 1, entries: fingerprints }));
   await writeFile(reposFilePath(ctx), JSON.stringify({ version: 1, repos: [{ repo, ref: "main" }] }));
   await writeFile(join(ctx.dshHome, "AGENTS.md"), "全局提示词");
+  return { enabled, fake };
+}
+
+async function fixture(area) {
+  const ctx = makeCtx(area);
+  const { enabled, fake } = await prepareSkills(area, ctx);
   const local = createSkillsLocalModule(ctx, LOCAL_DEPS);
   const remote = createSkillsRemoteModule(
     ctx,
@@ -86,43 +89,49 @@ async function fixture(area) {
     },
   );
   const prompts = createPromptsFilesModule(ctx, { settings: () => readPromptSettings(undefined) });
-  const mcp = createMcpConfigModule(ctx);
   const presets = createPresetsManageModule(ctx, {
     adapters: {
       prompts: createPromptPresetAdapter(prompts.impl),
       skills: createSkillPresetAdapter(local.api),
-      mcp: createMcpPresetAdapter(mcp.store),
     },
     promptContent: createPromptContentAdapter(prompts.impl),
   });
   await presets.store.save((draft) => {
     const now = new Date().toISOString();
-    draft.presets.push({
+    draft.push({
       id: "work",
       name: "工作",
       createdAt: now,
       updatedAt: now,
-      enabled: { skills: enabled, prompts: [], mcp: ["demo"] },
+      enabled: { skills: enabled, prompts: [] },
       prompt: { enabled: true, content: "全局提示词" },
     });
   });
-  const routes = { ...local.routes, ...remote.routes, ...prompts.routes, ...mcp.routes, ...presets.routes };
+  const routes = { ...local.routes, ...remote.routes, ...prompts.routes, ...presets.routes };
   const call = async (key, params = {}) => {
     const request = key.startsWith("GET ") ? { query: params } : { query: {}, body: params };
     return JSON.parse(JSON.stringify(await routes[key]({ ...request, signal: new AbortController().signal })));
   };
-  await call("POST mcp/servers/upsert", {
-    server: { serverName: "demo", transport: "streamable-http", url: "https://example.invalid/mcp" },
-  });
-  return { call, mcp, fake, enabled };
+  return { call, fake, enabled };
+}
+
+async function openTabs(call) {
+  const [prompts, skills, sources, presets] = await Promise.all([
+    call("GET prompts/list"),
+    call("GET skills/list"),
+    call("GET skills/sources"),
+    call("GET presets/list"),
+  ]);
+  assert.equal(skills.skills.length, count);
+  assert.equal(sources.entries.length, count);
+  assert.equal(presets.presets.length, 1);
+  return prompts;
 }
 
 async function run() {
   const area = await makeTempArea("bench");
-  let env;
   try {
-    env = await fixture(area);
-    const { call, enabled, fake } = env;
+    const { call, enabled, fake } = await fixture(area);
     const elapsed = {};
     const start = performance.now();
     let last = start;
@@ -131,22 +140,11 @@ async function run() {
       elapsed[key] = now - last;
       last = now;
     };
-    const [prompts, skills, sources, mcp, presets] = await Promise.all([
-      call("GET prompts/list"),
-      call("GET skills/list"),
-      call("GET skills/sources"),
-      call("GET mcp/config"),
-      call("GET presets/list"),
-    ]);
-    assert.equal(skills.skills.length, count);
-    assert.equal(sources.entries.length, count);
-    assert.equal(mcp.servers.length, 1);
-    assert.equal(presets.presets.length, 1);
+    const prompts = await openTabs(call);
     mark("open");
     const prompt = await call("GET prompts/view", { id: prompts.layers[0].files[0].id });
     await call("POST prompts/save", { id: prompt.file.id, baseVersion: prompt.file.version, content: "临时提示词" });
-    await call("POST mcp/servers/toggle", { name: "demo", disabled: true });
-    mark("promptsMcp");
+    mark("prompts");
     const first = { id: id(names[0]) };
     assert.equal((await call("GET skills/view", first)).content, content(names[0], false));
     await call("POST skills/set-enabled", { ...first, enabled: false });
@@ -177,7 +175,6 @@ async function run() {
     elapsed.total = last - start;
     return elapsed;
   } finally {
-    env?.mcp.dispose();
     await area.cleanup();
   }
 }

@@ -9,9 +9,6 @@
  *   p01/p02  技能标签（默认折叠状态）
  *   p03/p04  技能标签：展开 DSH 内置、悬停一行
  *   p05/p06  「添加技能」仓库视图
- *   p07/p08  MCP 标签
- *   p09/p10  「添加服务器」：粘贴 JSON 的模态框（0.7.0 起唯一的添加方式）
- *   p11/p12  MCP 服务器详情抽屉
  *   p13/p14  仓库视图：展开仓库列表、勾选两项（底部出现安装区）
  *   p15      仓库视图：skills.sh 搜索结果（固定高度滚动框；会联网）
  *   p17      技能页「模型可调用」筛选下折叠用户级里的第一个来源仓库（筛选中也能折叠）
@@ -437,100 +434,6 @@ if (!process.argv.includes("--no-network")) {
   );
   await shot("p16-add-skill-browse-light.png");
 }
-await escape();
-
-// ---- MCP --------------------------------------------------------------------
-await clickTestId("capability-hub-tab-mcp");
-await sleep(1200);
-FACTS.mcpAudit = await evaluate(AUDIT);
-// 0.9.0 起标签栏没有红点（原先只有 MCP 用它上报连接失败，运行状态界面去掉后一并移除）。
-FACTS.tabDotsRemoved = await evaluate("!document.querySelector('[data-testid^=capability-hub-tab-dot-]')");
-FACTS.mcpRowSubtitle = await evaluate(
-  "(() => { const n = document.querySelector('[data-testid^=mcp-row-] .chk_rowSub'); return n ? [n.textContent, n.title] : null; })()",
-);
-await pair("p07", "mcp");
-
-await clickTestId("mcp-add");
-await sleep(800);
-FACTS.pasteDialog = await evaluate("!!document.querySelector('[data-testid=mcp-paste-textarea]')");
-await pair("p09", "mcp-add-json");
-
-// 从 Official Registry 搜索（测试 profile 开了 devOverrides.registryFixture：固定夹具、不联网）
-FACTS.registryModeSwitched = await evaluate(
-  "(() => { const tabs = [...document.querySelectorAll('[data-testid=mcp-add-modes] [role=tab]')]; const t = tabs.find((n) => (n.textContent || '').includes('Registry')); if (!t) return false; t.click(); return true; })()",
-);
-await sleep(800);
-await evaluate(
-  "(() => { const n = document.querySelector('[data-testid=mcp-registry-query]'); if (!n) return false; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(n, 'demo'); n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-);
-await clickTestId("mcp-registry-search");
-await sleep(1800);
-FACTS.registryRows = await evaluate(
-  "[...document.querySelectorAll('[data-testid^=mcp-registry-row-]')].map((n) => n.getAttribute('data-testid'))",
-);
-await pair("p23", "mcp-registry-search");
-FACTS.registryPreviewOpened = await evaluate(
-  "(() => { const rows = [...document.querySelectorAll('[data-testid^=mcp-registry-row-]')]; const r = rows.find((n) => (n.innerText || '').includes('npm-demo')); if (!r) return false; r.click(); return true; })()",
-);
-await sleep(1500);
-FACTS.registryPreview = await evaluate("!!document.querySelector('[data-testid=mcp-registry-preview]')");
-FACTS.registryBlocked = await evaluate("!!document.querySelector('[data-testid=mcp-registry-blocked]')");
-await pair("p25", "mcp-registry-preview");
-await escape();
-
-// 结果很多时：结果框固定高度内部滚动（0.9.2 修复「选项溢出窗口」）
-await clickTestId("mcp-add");
-await sleep(700);
-await evaluate(
-  "(() => { const tabs = [...document.querySelectorAll('[data-testid=mcp-add-modes] [role=tab]')]; const t = tabs.find((n) => (n.textContent || '').includes('Registry')); if (!t) return false; t.click(); return true; })()",
-);
-await sleep(600);
-await evaluate(
-  "(() => { const n = document.querySelector('[data-testid=mcp-registry-query]'); if (!n) return false; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(n, 'many'); n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-);
-await clickTestId("mcp-registry-search");
-await sleep(1200);
-FACTS.registryManyRows = await evaluate(
-  "[...document.querySelectorAll('[data-testid^=mcp-registry-row-]')].filter((n) => !/^mcp-registry-row-env-/.test(n.getAttribute('data-testid'))).length",
-);
-FACTS.registryManyScrollable = await evaluate(
-  "(() => { const n = document.querySelector('[data-testid=mcp-registry-results-scroll]'); return n ? n.scrollHeight > n.clientHeight : null; })()",
-);
-await pair("p29", "mcp-registry-many");
-await escape();
-await sleep(400);
-
-// 连接失败提示（0.9.0 瘦身后唯一的运行状态信息）：临时加一台命令不存在的服务器，截完立刻删掉。
-await clickTestId("mcp-add");
-await sleep(700);
-await evaluate(
-  "(() => { const n = document.querySelector('[data-testid=mcp-paste-textarea]'); if (!n) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(n, JSON.stringify({ mcpServers: { 'shot-broken': { command: 'definitely-not-a-real-command-xyz' } } }, null, 2)); n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-);
-await clickTestId("mcp-paste-parse");
-await sleep(700);
-await clickTestId("mcp-paste-save");
-await sleep(1500);
-await escape();
-await sleep(2500);
-FACTS.failureBanner = await evaluate("!!document.querySelector('[data-testid=mcp-connect-failures]')");
-await pair("p27", "mcp-connect-failed");
-await evaluate(
-  "fetch('api/dsh-capability-hub/mcp/servers/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'shot-broken' }) }).then((r) => r.status)",
-);
-await sleep(800);
-
-await open("");
-await openHub();
-await clickTestId("capability-hub-tab-mcp");
-await sleep(1200);
-FACTS.serverDrawerOpened = await evaluate(
-  "(() => { const n = [...document.querySelectorAll('[data-testid=capability-hub-panel-mcp] [role=button]')].find((x) => x.getBoundingClientRect().height >= 40); if (!n) return false; n.click(); return true; })()",
-);
-await sleep(1500);
-FACTS.serverDrawerText = await evaluate(
-  "(() => { const d = document.querySelector('[data-testid=kit-drawer]') || document.querySelector('[role=dialog]'); return d ? d.innerText.slice(0, 800) : null; })()",
-);
-await pair("p11", "mcp-drawer");
 await escape();
 
 // ---- 提示词 ------------------------------------------------------------------

@@ -6,7 +6,7 @@
  * 每个 props 都必须对照 docs/PRIMITIVES.md 逐项核对。
  *
  * 这里用「简写环境模块声明」而不是逐项 declare const：简写形式可以与其他
- * 目录（例如 T4b 的 mcp/runtime 标签页）的同名声明安全共存，
+ * 目录的同名声明安全共存，
  * 逐项声明则会在两处同时存在时报「重复标识符」。
  */
 declare module "@deepseek-ai/dsh-client-ui-primitives";

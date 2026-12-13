@@ -1,6 +1,6 @@
 # CLIENT-GUIDE — 怎么写一个能力中心的标签页
 
-面向「拿到任务就要写技能页 / MCP 页」的人。读完这份就能动手，不用翻 DSH 源码。
+能力中心各标签页的客户端开发指南。
 （文中用「」标注代码标识符。）
 
 ---
@@ -40,7 +40,6 @@
     src\platform\client\api.ts         API 客户端（信封、错误、鉴权说明）——标签页可以用
     src\platform\client\tab-props.ts   标签页 props（TabProps）——标签页可以用
     src\skills\client\                 技能页与「添加技能」（仓库视图）
-    src\mcp\client\                    MCP 页（列表、详情抽屉、JSON 编辑、粘贴 JSON 添加）
     src\prompts\client\                提示词页（AGENTS.md / CLAUDE.md：查看、编辑、新建、启停、回收站）
     src\presets\client\                预设页（提示词副本独立编辑，启停状态保存、更新、重命名、删除、应用）
     src\kit\                            界面组件、样式写法（css.ts）、折叠（fold.ts）、状态仓库（store.ts）
@@ -57,31 +56,10 @@
 
 1. **规则**写成纯函数或「状态仓库」，不碰 React、不碰 DOM，用 node:test 直接测；
    - 视图模型：给一个对象，算出界面要显示什么（例如 `skills/client/row.ts` 的 `skillRowView`：一行技能的标题、标记、调用权限文字、开关）；
-   - 状态仓库：持有状态、提供动作、经数据 adapter 访问宿主（例如 `mcp/client/runtime-store.ts`、`skills/client/remote/repo-view-store.ts`）。
+   - 状态仓库：持有状态、提供动作、经数据 adapter 访问宿主（例如 `skills/client/remote/repo-view-store.ts`）。
      adapter 是一个接口，正式运行由 `data.ts` 提供 HTTP 版，单测换成内存里的假实现；
 2. **数据**：`data.ts` 调 `api.get / api.post`，把接口返回补成安全形状，类型来自 `contract/`；
-3. **组件**（JSX）只订阅、渲染、把用户操作转给仓库：
-
-        import * as React from "react";
-        import { ListGroup, ListRow, ListSurface, useStoreState } from "../../kit/index.ts";
-        import { createRuntimeStore } from "./runtime-store.ts";
-        import { runtimeApi } from "./data.ts";
-
-        export function Servers(): React.ReactElement {
-          const store = React.useMemo(() => createRuntimeStore(runtimeApi), []);
-          const { status, error } = useStoreState(store.state);
-          React.useEffect(() => store.startPolling(), [store]);
-          if (error !== undefined) return <p>{error}</p>;
-          return (
-            <ListSurface>
-              <ListGroup>
-                {(status?.servers ?? []).map((server) => (
-                  <ListRow key={server.name} title={server.name} onOpen={() => void store.refresh(server.name)} />
-                ))}
-              </ListGroup>
-            </ListSurface>
-          );
-        }
+3. **组件**（JSX）只订阅、渲染、把用户操作转给仓库。参考 `src/presets/client/index.tsx`：用 `useMemo` 创建 `PresetsClientStore`，用 `useStoreState` 订阅，首次挂载和 `useActiveRefresh` 重新激活时调用 `store.load()`。
 
 **硬性规则**
 
@@ -96,23 +74,18 @@
 
 定义在 `src\platform\client\tab-props.ts`，**形状已经冻结**（只能加可选字段）：
 
-    export type PanelTab = "skills" | "mcp" | "prompts" | "presets";
+    export type PanelTab = "prompts" | "skills" | "presets";
 
     export interface TabProps {
       /** 当前会话的工作区绝对路径；取不到时 undefined。 */
       workspace: string | undefined;
-      /** 当前会话 id；取不到时 undefined。 */
-      sessionId?: string;
       /** 当前标签是否正在显示；重新激活时刷新数据。 */
       active?: boolean;
-      /** 切换到另一个标签页。 */
-      openTab(tab: PanelTab): void;
     }
 
 - `workspace` 来自 slot 标准 prop `useSessions`（见第 4 节），技能页拿它找项目级技能目录。
-- 0.9.0 起标签栏没有红点通道：原先只有 MCP 页用它上报连接失败，运行状态界面去掉后不再需要。
 
-panel.tsx 固定引入 `SkillsTab`、`McpTab`、`PromptsTab` 与 `PresetsTab`；四个标签同时挂载、
+panel.tsx 固定引入 `PromptsTab`、`SkillsTab` 与 `PresetsTab`；三个标签同时挂载、
 切换只改 `hidden`（状态不丢），重新激活时刷新数据。
 新增路由先在宿主模块里实现，形状写进 `contract/`。
 
@@ -169,7 +142,7 @@ panel.tsx 固定引入 `SkillsTab`、`McpTab`、`PromptsTab` 与 `PresetsTab`；
       export const styles = sheet.classes;
       export function injectSkillsStyles(): void { injectStyleTag("dsh-capability-hub/skills-styles", sheet.css); }
 
-  前缀：kit = chk_，外壳 = ch_，技能页 = chsk_，MCP 页 = chmcp_，提示词页 = chpr_，预设页 = chps_。
+  前缀：kit = chk_，外壳 = ch_，技能页 = chsk_，提示词页 = chpr_，预设页 = chps_。
   颜色只用主题变量（kit 的 `--chk-*` token 或 `--dsw-*`），写死颜色会被单测拦下。
   页面根节点带 data-dsh-capability-hub-view 属性，方便写作用域选择器。
 
@@ -180,7 +153,7 @@ panel.tsx 固定引入 `SkillsTab`、`McpTab`、`PromptsTab` 与 `PresetsTab`；
 | 位置 | 怎么做 | 备注 |
 |---|---|---|
 | 侧栏行 + 中央面板 | page.tsx 的 registerCapabilityHubPanel（sidebar.panellist + main） | main 是 keyed，key = capability-hub |
-| 标签顺序 | panel.tsx 的 `TABS`（提示词 / 技能 / MCP / 预设） | 顺序即界面上从左到右；标签 id 见 tab-props.ts 的 `PanelTab` |
+| 标签顺序 | panel.tsx 的 `TABS`（提示词 / 技能 / 全局预设） | 顺序即界面上从左到右；标签 id 见 tab-props.ts 的 `PanelTab` |
 | 插件管理页那一行的「配置」 | config-button.tsx 的 registerRowConfig（plugins.row.config） | key = 「dsh-capability-hub#capability-hub」 |
 | 别的 slot | 一律用 ctx.slots.inject(name, () => ctx.slots.register(...)) | owner 还没出现时 inject 会等，不要直接 register |
 
@@ -221,7 +194,7 @@ panel.tsx 固定引入 `SkillsTab`、`McpTab`、`PromptsTab` 与 `PresetsTab`；
     import {
       Toolbar, ListSurface, ListGroup, ListRow,
       Badge, Drawer, Section, KeyValue,
-      Banner, EmptyState, SkeletonRows, MoreMenu, MenuItem,
+      Banner, EmptyState, SkeletonRows, type MenuItem,
     } from "../../kit/index.ts";
 
 kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件旁边的 `*.styles.ts` 合成一整张 `<style>`，
@@ -236,40 +209,39 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
     import { Badge, Drawer, KeyValue, ListGroup, ListRow, ListSurface, Section, Toolbar, kit } from "../../kit/index.ts";
     import type { TabProps } from "../../platform/client/tab-props.ts";
 
-    export function McpTab(props: TabProps): React.ReactElement {
+    export function ExampleTab(props: TabProps): React.ReactElement {
       const [query, setQuery] = React.useState("");
       const [filter, setFilter] = React.useState("all");
       const [openId, setOpenId] = React.useState<string | undefined>(undefined);
-      const servers = useServers(); // 你自己的数据（通常来自状态仓库）
+      const skills = useSkills(); // 你自己的数据（通常来自状态仓库）
 
       return (
         <>
           <Toolbar
-            search={{ value: query, onChange: setQuery, placeholder: "搜索服务器" }}
+            search={{ value: query, onChange: setQuery, placeholder: "搜索技能" }}
             filters={{
               value: filter,
               onChange: setFilter,
               items: [
-                { id: "all", label: "全部", count: servers.length },
-                { id: "enabled", label: "已启用", count: servers.filter((s) => s.enabled).length },
+                { id: "all", label: "全部", count: skills.length },
+                { id: "enabled", label: "已启用", count: skills.filter((s) => s.enabled).length },
               ],
             }}
-            primary={{ label: "添加服务器", onClick: openPaste }}
+            primary={{ label: "添加技能", onClick: openAdd }}
           />
           <ListSurface>
             <ListGroup>
-              {servers.map((server) => (
+              {skills.map((skill) => (
                 <ListRow
-                  key={server.id}
-                  testId={"mcp-row-" + server.id}
-                  title={server.name}
-                  subtitle={server.command}
+                  key={skill.id}
+                  testId={"skills-row-" + skill.id}
+                  title={skill.name}
+                  subtitle={skill.path}
                   subtitleMono
-                  leading={server.failing ? "failed" : "idle"}
-                  badges={server.failing ? [<Badge key="e" tone="danger">连接失败</Badge>] : []}
-                  trailing={<Switch checked={server.enabled} label={server.name} onChange={(next) => setEnabled(server.id, next)} />}
-                  hoverActions={[{ label: "刷新缓存", onClick: () => refresh(server.id) }]}
-                  onOpen={() => setOpenId(server.id)}
+                  badges={skill.failing ? [<Badge key="e" tone="danger">不可加载</Badge>] : []}
+                  trailing={<Switch checked={skill.enabled} label={skill.name} onChange={(next) => setEnabled(skill.id, next)} />}
+                  hoverActions={[{ label: "检查更新", onClick: () => refresh(skill.id) }]}
+                  onOpen={() => setOpenId(skill.id)}
                 />
               ))}
             </ListGroup>
@@ -277,12 +249,12 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
           <Drawer
             open={openId !== undefined}
             title={openId ?? ""}
-            testId="mcp-drawer"
+            testId="skills-drawer"
             onClose={() => setOpenId(undefined)}
             footer={<Button variant="ghost" className={kit.dangerButton} onClick={remove}>删除</Button>}
           >
             <Section title="概览">
-              <KeyValue items={[{ label: "传输方式", value: "stdio" }]} />
+              <KeyValue items={[{ label: "名称", value: openId ?? "" }]} />
             </Section>
           </Drawer>
         </>
@@ -303,7 +275,7 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
 | `afterFilters` | 紧跟分段之后的额外筛选（例如「添加技能」汇总发现里的仓库下拉，用原生 `<select className={kit.select}>`） |
 | `start` / `end` | 两端塞自定义内容（例如仓库视图的「上次扫描 · 刷新」） |
 
-**`MenuItem`**（`Toolbar.primary.menu` / `Toolbar.more` / `MoreMenu.items` 通用）：
+**`MenuItem`**（`Toolbar.primary.menu` / `Toolbar.more` 通用）：
 `{ id?, label, hint?, onClick?, danger?, disabled?, separatorBefore?, info?, testId? }`。
 `info: true` 渲染成不可点的只读信息行（例如「没有当前会话工作区，不显示项目级技能」）。
 
@@ -321,7 +293,7 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
   技能页的「层级 → 来源仓库」就这样拼。
 
 - **`title` 可选**：不传时整条标题行都不渲染，只留面板外观（圆角 / 边框 / 底色）——
-  只有一组时用这个（MCP 页）；
+  只有一组时用这个；
 - `metaTitle` 是 `meta` 的悬停提示（默认等于 `meta`）；没有 `meta` 时用 `headTitle` 把说明挂到标题行上。
 
 **`ListFoot({ text, action?, testId?, textTestId? })`**
@@ -335,7 +307,7 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
 | `title` | node | 行标题（14/500 主文字色） |
 | `subtitle` | node? | 副标题（12.5/400 次要色，单行截断） |
 | `subtitleMono` | boolean? | 副标题用等宽（路径 / 命令） |
-| `subtitleTitle` | string? | 副标题的悬停提示（副标题是缩写时给完整内容，例如 MCP 的完整命令） |
+| `subtitleTitle` | string? | 副标题的悬停提示（副标题是缩写时给完整内容，例如技能的完整路径） |
 | `subtitleTone` | `"default"｜"danger"｜"warn"`? | 副标题语义色（失败信息用 danger） |
 | `leading` | `StatusTone` 或 node? | 传 `"idle"｜"active"｜"failed"｜"cooling"` 会渲染状态点；传节点则原样渲染 |
 | `tag` | `{ text, title?, testId? }`? | 标题后的一枚淡色等宽小字（技能的目录标签、仓库视图里的仓库名）；比标记更弱，不算进「最多 2 个」 |
@@ -343,7 +315,7 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
 | `note` | `{ text, title?, muted?, testId? }`? | 行尾控件左侧一小段文字（技能的调用权限），固定最小宽度右对齐成一列；`muted` = 最弱的说明色（常见的默认值用它） |
 | `trailing` | node? | 行尾控件（通常是一个 `Switch`）；**点它不会触发 `onOpen`**。不放控件但要与别的行对齐时放 `<span className={kit.trailingSpacer}>`（与开关同宽） |
 | `hoverActions` | `{ label, onClick, danger?, testId? }[]`? | 悬停 / 键盘聚焦时才淡入的文字按钮 |
-| `dragHandle` | `true` 或 node? | 悬停时出现的拖动把手（MCP 页排序用） |
+| `dragHandle` | `true` 或 node? | 悬停时出现的拖动把手 |
 | `onOpen` | `() => void`? | 给了它就整行可点、可 Tab 聚焦、Enter 打开，行尾出现淡色「›」 |
 | `selected` | boolean? | 选中态底色 |
 | `testId` | string? | 挂到行根节点上 |
@@ -352,10 +324,6 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
 **`Badge({ children, tone?, title?, testId? })`**：小号描边胶囊，11/500。
 `tone` = `neutral`（灰，默认）/ `accent`（强调，「可更新」）/ `warn`（琥珀，警告）/
 `danger`（红，不可加载）。`title` 写悬停解释（例如「被 X 遮蔽」）。
-
-**`StatusDot({ tone, title?, testId? })`**：直径 7px 的圆点。
-`tone` = `idle`（灰，默认）/ `active`（强调色，已连接）/ `failed`（红，连接失败或未连接）/
-`cooling`（琥珀，正在连接）。**只在 MCP 页用**。
 
 **原生控件的 kit 样式**：`kit.select`（安静的下拉，与分段同高；`data-active` 表示筛选生效）、
 `kit.check`（行首勾选框，中性色；宿主 `Checkbox` 的 label 是可见文字，放在行首会与标题重复，所以列表行里用原生勾选框 + `aria-label`）。
@@ -389,14 +357,11 @@ kit 的 CSS 由外壳的 `apply()` 统一注入（`injectKitStyles` 把各组件
 **`SkeletonRows({ rows?, testId? })`**
 加载占位，默认 **6** 行灰条；**不要用转圈**。
 
-**`MoreMenu({ items, label, testId? })`**：只想要一个「⋯」按钮时直接用。
-
 > **菜单项的 `data-testid`**：宿主 `MenuItemButton` 不透传未知 props，所以 kit 把菜单项文字包了一层
 > `<span data-testid=...>`，testid 挂在 **span** 上（点它等于点菜单项）。走查脚本按 `testId ?? id` 找它。
 
-**工具函数**
-`countByPredicates(items, predicates)` 算分段里的 `count`；
-`clampBadges(badges)`；`rowKeyDecision(key)` / `drawerKey(...)` 等键盘判定（单测覆盖）。
+`kit/index.ts` 只导出页面使用的接口。菜单通过 `Toolbar` 配置，状态点通过 `ListRow.leading` 指定；抽屉焦点、键盘和标记截断规则留在 kit 内部。
+纯状态仓库直接从 `kit/store.ts` 引入 `createStore` 和 `Store`，避免单测加载 React。
 
 ### 10.4 视觉规则（写界面时照着做）
 

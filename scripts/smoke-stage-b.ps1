@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  端到端冒烟：带 browser-auth 走完「技能 / MCP 配置 / 连接 / health」全链路。
+  端到端冒烟：带 browser-auth 检查技能与宿主模块。
 
 .DESCRIPTION
   步骤：
@@ -8,27 +8,19 @@
     1  GET  skills/list          → roots 与技能数（夹具 user-agents = 31）
     2  GET  skills/view          → 抽一个技能看正文
     3  POST skills/set-enabled   停用再启用（archify），证明「除那一行外字节不变」
-    4  GET  mcp/config           → 加服务器之前的配置
-    5  POST mcp/servers/upsert   加一个指向夹具 fake-mcp-server.mjs 的 stdio 服务器
-    6  GET  health               轮询 mcpServers 到 state = connected 且 toolCount > 0
-    7  404 探测                  GET mcp/runtime 与 POST mcp/runtime/reconnect 已删除（0.9.0 起）
-    8  GET  health               4 个真实模块 ok；官方 MCP 插件已加载；测试服务器已连接
-    9  GET  skills/github-auth   只看 mode（绝不打印令牌）
-   10  POST mcp/servers/delete   收尾：删掉测试服务器，恢复原状；它的工具随之从 DSH 注销
+    4  GET  health               检查四个功能模块
+    5  GET  skills/github-auth   只看 mode（绝不打印令牌）
 
   所有请求都带 cookie（browser-auth）；脚本**不会**打印任何令牌。
-  服务器配置写在夹具 home 下（.dev/home/.dsh/storages/dsh-capability-hub/mcp/config.json），
-  不触碰任何真实用户目录。
+  只在隔离的测试 profile 和夹具 home 下运行。
 
   用法：
     pwsh -NoProfile -File scripts\smoke-stage-b.ps1
-    pwsh -NoProfile -File scripts\smoke-stage-b.ps1 -Port 19411 -NodeExe <node.exe>
 #>
 [CmdletBinding()]
 param(
   [int]$Port = 19411,
-  [string]$Token,
-  [string]$NodeExe
+  [string]$Token
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,17 +32,7 @@ $OutLog      = Join-Path $LogDir 'dev-profile.out.log'
 $Jar         = Join-Path $LogDir 'smoke-stage-b-cookies.txt'
 $BodyFile    = Join-Path $LogDir 'smoke-stage-b-body.json'
 $Base        = "http://127.0.0.1:$Port"
-$Fixture     = Join-Path $PackageRoot 'test\mcp\runtime\fixtures\fake-mcp-server.mjs'
-# 假 MCP 服务器用哪个 node 跑：优先 -NodeExe / $env:DSH_NODE，其次 PATH。
-if (-not $NodeExe) { $NodeExe = $env:DSH_NODE }
-if (-not $NodeExe) {
-  $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
-  if ($null -eq $cmd) { $cmd = Get-Command node -ErrorAction SilentlyContinue }
-  if ($null -ne $cmd) { $NodeExe = $cmd.Source }
-}
-if (-not $NodeExe) { throw '找不到 node：用 -NodeExe 指定，或把 node 加进 PATH。' }
 $SkillMd     = Join-Path $RepoRoot '.dev\home\.agents\skills\archify\SKILL.md'
-$ServerName  = 'stage-b-fake'
 
 $script:Failures = 0
 $script:Step = 0
@@ -136,84 +118,23 @@ $afterHash = (Get-FileHash -LiteralPath $SkillMd -Algorithm SHA256).Hash
 Say "  往返后 SHA256 = $afterHash"
 Check ($afterHash -eq $beforeHash) "启用后文件与最初逐字节相同（SHA256 一致）"
 
-# ---- 4. mcp/config ----
-Step "GET mcp/config（加服务器之前）"
-$config = Envelope (Invoke-Hub GET 'mcp/config')
-Check ($config.ok -eq $true) "ok=true"
-# 夹具里可能本来就有别的服务器，收尾时只要求「回到运行前的数量」。
-# （判据不写死 0，否则夹具里常驻的服务器会让收尾误报失败。）
-$serverCountBefore = @($config.data.servers).Count
-Say ("  servers: " + $serverCountBefore + "（运行前基线）")
-Check ($null -eq $config.data.settings) "0.7.0 起没有全局设置"
-
-# ---- 5. upsert 测试服务器 ----
-Step "POST mcp/servers/upsert（夹具 fake-mcp-server.mjs）"
-$upsert = Envelope (Invoke-Hub POST 'mcp/servers/upsert' @{
-  server = @{
-    serverName = $ServerName
-    transport  = 'stdio'
-    command    = $NodeExe
-    args       = @($Fixture)
-    env        = @{ FAKE_MCP_NO_GRANDCHILD = '1' }
-    meta       = @{ description = '冒烟用的假 MCP 服务器（跑完即删）' }
-  }
-})
-Check ($upsert.ok -eq $true -and $upsert.data.server.serverName -eq $ServerName) "upsert 成功"
-Say ("  warnings: " + (($upsert.data.warnings) -join ' | '))
-
-# ---- 6. 等官方 MCP 插件连上（0.9.0 起页面不显示运行状态，只经 health 的 mcpServers 观察）----
-Step "等 DSH 官方 MCP 插件连上（GET health 的 mcpServers）"
-$toolCount = 0
-for ($i = 0; $i -lt 40; $i++) {
-  Start-Sleep -Milliseconds 500
-  $h = Envelope (Invoke-Hub GET 'health')
-  $entry = @($h.data.mcpServers) | Where-Object { $_.name -eq $ServerName } | Select-Object -First 1
-  if ($null -ne $entry -and $entry.state -eq 'connected' -and $entry.toolCount -gt 0) { $toolCount = $entry.toolCount; break }
-}
-Check ($toolCount -gt 0) "连上后注册了 $toolCount 个工具（> 0，含 anyOf / 元组 / `$ref 的 pick）"
-
-# ---- 7. 运行时路由确实已经删除（0.9.0 去掉运行状态界面）----
-Step "确认 GET mcp/runtime 与 POST mcp/runtime/reconnect 已删除（应 404）"
-$runtimeProbe = Invoke-Hub GET 'mcp/runtime'
-Check ($runtimeProbe.Code -eq 404) "GET mcp/runtime 返回 404（运行状态界面已移除）"
-$reconnectProbe = Invoke-Hub POST 'mcp/runtime/reconnect' @{ name = $ServerName }
-Check ($reconnectProbe.Code -eq 404) "POST mcp/runtime/reconnect 返回 404（重连入口已移除）"
-
-# ---- 8. health ----
+# ---- 4. health ----
 Step "GET health"
 $health = Envelope (Invoke-Hub GET 'health')
 $statuses = @($health.data.modules | ForEach-Object { "$($_.name)=$($_.status)" })
 Say ("  modules: " + ($statuses -join ', '))
-foreach ($name in @('mcp-config', 'skills-local', 'skills-remote', 'mcp-runtime')) {
+foreach ($name in @('skills-local', 'skills-remote', 'prompts-files', 'presets-manage')) {
   $entry = @($health.data.modules) | Where-Object { $_.name -eq $name } | Select-Object -First 1
   Check ($null -ne $entry -and $entry.status -eq 'ok') "模块 $name ok"
 }
-Check ($health.data.mcpClient.status -eq 'loaded') "DSH 官方 MCP 插件已加载（v$($health.data.mcpClient.version)）"
-$entry = @($health.data.mcpServers) | Where-Object { $_.name -eq $ServerName } | Select-Object -First 1
-Check ($null -ne $entry -and $entry.state -eq 'connected' -and $entry.toolCount -eq $toolCount) "health 里测试服务器已连接、$toolCount 个工具"
-Say ("  mcpServers: " + (@($health.data.mcpServers) | ConvertTo-Json -Compress))
 Say ("  wiring: " + ($health.data.wiring | ConvertTo-Json -Compress))
 Say ("  已注册路由数：" + (@($health.data.registration.registered).Count))
 
-# ---- 9. github-auth（只看 mode） ----
+# ---- 5. github-auth（只看 mode） ----
 Step "GET skills/github-auth（只看 mode，不打印令牌）"
 $auth = Envelope (Invoke-Hub GET 'skills/github-auth')
 Check ($auth.ok -eq $true -and @('env', 'gh', 'anonymous') -contains $auth.data.mode) "mode = $($auth.data.mode)"
 Say ("  响应里出现的字段：" + (($auth.data.PSObject.Properties.Name) -join ', '))
-
-# ---- 10. 收尾：删掉测试服务器 ----
-Step "POST mcp/servers/delete（恢复原状）"
-$delete = Envelope (Invoke-Hub POST 'mcp/servers/delete' @{ name = $ServerName })
-Check ($delete.ok -eq $true) "删除成功"
-$config2 = Envelope (Invoke-Hub GET 'mcp/config')
-Check (@($config2.data.servers).Count -eq $serverCountBefore) "已无本次新增的测试服务器（数量回到运行前基线 $serverCountBefore）"
-$gone = $false
-for ($i = 0; $i -lt 20 -and -not $gone; $i++) {
-  $health2 = Envelope (Invoke-Hub GET 'health')
-  $gone = @(@($health2.data.mcpServers) | Where-Object { $_.name -eq $ServerName }).Count -eq 0
-  if (-not $gone) { Start-Sleep -Milliseconds 500 }
-}
-Check $gone "删除后它已从 MCP 运行时卸下"
 
 Say ""
 if ($script:Failures -eq 0) { Say "SMOKE-STAGE-B-RESULT pass=$($script:Step) fail=0" }

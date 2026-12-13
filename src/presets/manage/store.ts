@@ -2,15 +2,14 @@ import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "../../shared/node/fsx.ts";
 import type { HubLogger } from "../../platform/contract/host.ts";
-import type { PresetCategory, PresetEnabled, PresetPrompt, PresetsFile, StoredPreset } from "../contract/presets.ts";
+import type { PresetCategory, PresetEnabled, PresetPrompt, StoredPreset } from "../contract/presets.ts";
 import { normalizeIds } from "../rules/snapshot.ts";
 
 export interface PresetsStore {
-  readonly path: string;
   readonly warnings: string[];
   ready(): Promise<void>;
-  get(): PresetsFile;
-  save(mutator: (draft: PresetsFile) => void): Promise<void>;
+  get(): readonly StoredPreset[];
+  save(mutator: (draft: StoredPreset[]) => void): Promise<void>;
 }
 
 export interface PresetsStoreOptions {
@@ -19,23 +18,22 @@ export interface PresetsStoreOptions {
 }
 
 export function createPresetsStore(hubHome: string, logger: HubLogger, opts: PresetsStoreOptions = {}): PresetsStore {
-  const filePath = join(hubHome, "presets", "presets.json");
-  const now = opts.now ?? (() => new Date());
-  const id = opts.id ?? (() => crypto.randomUUID());
-  let current = emptyFile();
+  const dir = join(hubHome, "presets");
+  const filePath = join(dir, "presets.v3.json");
+  const legacyPath = join(dir, "presets.json");
+  let current: StoredPreset[] = [];
   let warnings: string[] = [];
   let queue: Promise<unknown> = Promise.resolve();
   const warn = (message: string): void => {
     warnings.push(message);
     logger.warn("presets-manage: " + message);
   };
-  const readDisk = (): Promise<PresetsFile> => readPresetFile(filePath, now, id, warn);
+  const readDisk = () => readPresets(filePath, legacyPath, opts, warn);
   const readyPromise = readDisk().then((file) => {
     current = file;
   });
 
   return {
-    path: filePath,
     get warnings() {
       return [...warnings];
     },
@@ -44,10 +42,9 @@ export function createPresetsStore(hubHome: string, logger: HubLogger, opts: Pre
     async save(mutator) {
       const run = async (): Promise<void> => {
         await readyPromise;
-        const draft = structuredClone(await readDisk());
-        draft.version = 2;
+        const draft = await readDisk();
         mutator(draft);
-        await atomicWriteFile(filePath, JSON.stringify(draft, null, 2) + "\n", { mode: 0o600 });
+        await writePresets(filePath, draft);
         current = draft;
         warnings = [];
       };
@@ -58,40 +55,52 @@ export function createPresetsStore(hubHome: string, logger: HubLogger, opts: Pre
   };
 }
 
-async function readPresetFile(
-  filePath: string,
-  now: () => Date,
-  id: () => string,
-  warn: (message: string) => void,
-): Promise<PresetsFile> {
-  let text: string;
+async function readOptional(path: string): Promise<string | undefined> {
   try {
-    text = await fs.readFile(filePath, "utf8");
+    return await fs.readFile(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyFile();
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-  if (text.trim() === "") return emptyFile();
+}
+
+async function readPresets(
+  path: string,
+  legacyPath: string,
+  opts: PresetsStoreOptions,
+  warn: (message: string) => void,
+): Promise<StoredPreset[]> {
+  // 旧版会把缺少第三类开关的文件判为损坏；仅在新版不存在时读取旧文件。
+  const current = await readOptional(path);
+  const text = current ?? (await readOptional(legacyPath));
+  if (text === undefined || text.trim() === "") return [];
   try {
-    return parseFile(text);
+    const value: unknown = JSON.parse(text);
+    const versions = current === undefined ? [1, 2] : [3];
+    if (
+      !isRecord(value) ||
+      typeof value.version !== "number" ||
+      !versions.includes(value.version) ||
+      !Array.isArray(value.presets)
+    ) {
+      throw new Error(`顶层必须是 { version: ${versions.join(" | ")}, presets: [] }`);
+    }
+    return value.presets.map(parsePreset);
   } catch (error) {
-    const backup = filePath + ".corrupt-" + stamp(now()) + "-" + id().slice(0, 8);
-    await fs.rename(filePath, backup);
+    const source = current === undefined ? legacyPath : path;
+    const suffix = stamp(opts.now?.() ?? new Date()) + "-" + (opts.id?.() ?? crypto.randomUUID()).slice(0, 8);
+    const backup = source + ".corrupt-" + suffix;
+    await fs.copyFile(source, backup, fs.constants.COPYFILE_EXCL);
+    // 恢复时也保留新版文件，避免下一次启动重新导入已删除的旧预设。
+    await writePresets(path, []);
     warn("预设文件损坏，已备份为 " + backup + "：" + (error as Error).message);
-    return emptyFile();
+    return [];
   }
 }
 
-function emptyFile(): PresetsFile {
-  return { version: 2, presets: [] };
-}
-
-function parseFile(text: string): PresetsFile {
-  const value: unknown = JSON.parse(text);
-  if (!isRecord(value) || (value.version !== 1 && value.version !== 2) || !Array.isArray(value.presets)) {
-    throw new Error("顶层必须是 { version: 1 | 2, presets: [] }");
-  }
-  return { version: 2, presets: value.presets.map(parsePreset) };
+function writePresets(path: string, presets: StoredPreset[]): Promise<void> {
+  const text = JSON.stringify({ version: 3, presets }, null, 2);
+  return atomicWriteFile(path, text + "\n", { mode: 0o600 });
 }
 
 function parsePreset(value: unknown, index: number): StoredPreset {
@@ -121,7 +130,6 @@ function parseEnabled(value: unknown): PresetEnabled {
   return {
     prompts: parseIds(value.prompts, "prompts"),
     skills: parseIds(value.skills, "skills"),
-    mcp: parseIds(value.mcp, "mcp"),
   };
 }
 
