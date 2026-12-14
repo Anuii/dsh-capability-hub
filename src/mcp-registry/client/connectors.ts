@@ -5,7 +5,11 @@ type Subscription = AsyncIterable<{ value: Snapshot }> & { dispose(): Promise<vo
 interface Remote {
   connectors: {
     watchServers(signal: AbortSignal): unknown;
-    saveServer(draft: ConnectorDraft, revision: string): Promise<{ ok: true } | { ok: false; error: { code: string } }>;
+    saveServer(
+      draft: ConnectorDraft,
+      revision: string,
+      id: string | undefined,
+    ): Promise<{ ok: true } | { ok: false; error: { code: string } }>;
   };
   $stream(options: { name: string; open(signal: AbortSignal): unknown; ended(): Error }): Subscription;
 }
@@ -61,7 +65,8 @@ export async function connect(getRemote: () => unknown, signal: AbortSignal): Pr
         names: value.servers.flatMap((row) => (row.name ? [row.name] : [])),
         async add(draft) {
           try {
-            const answer = await api.saveServer(draft, revision);
+            // Remote 的可选参数仍占实参位置；undefined 表示新增，编码时不会写入 id。
+            const answer = await api.saveServer(draft, revision, undefined);
             if (answer.ok) return "saved";
             if (answer.error.code === "connectors/conflict") return "conflict";
             return answer.error.code === "connectors/refused" ? "refused" : "unknown";

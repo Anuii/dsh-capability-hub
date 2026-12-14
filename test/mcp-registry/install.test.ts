@@ -40,6 +40,8 @@ function fixture(answer: unknown = { ok: true }) {
       },
       async saveServer(...args: unknown[]) {
         calls.push(args);
+        // 官方 Remote 的可选 id 仍占第三实参位置；undefined 不写入请求 payload。
+        assert.equal(args.length, 3, "saveServer 必须显式接收 draft、revision、id 三个实参");
         return await answer;
       },
     },
@@ -79,8 +81,9 @@ test("从官方订阅只取名字和版本，明确确认后仅新增一次；�
   store.edit({ confirmed: true });
   await Promise.all([store.install(), store.install()]);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].length, 2);
+  assert.equal(calls[0].length, 3);
   assert.equal(calls[0][1], "r12");
+  assert.equal(calls[0][2], undefined);
   const draft = calls[0][0] as ConnectorDraft;
   assert.deepEqual(draft, {
     name: "example-2",
