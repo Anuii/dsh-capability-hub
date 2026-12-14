@@ -1,7 +1,7 @@
 {
   "name": "dsh-capability-hub",
   "description": "DSH 能力中心：管理提示词、技能与全局预设",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "type": "module",
   "files": [
     "lib/index.js",
