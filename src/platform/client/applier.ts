@@ -10,6 +10,7 @@ import { LOCALE_NS, setRuntimeTranslate, en, zh } from "./strings.ts";
 import { registerCapabilityHubPanel, type LayoutFace, type SlotsFace } from "./page.tsx";
 import { registerRowConfig } from "./config-button.tsx";
 import { sessionSourceFromCtx, setSessionSource } from "./useCurrentWorkspace.ts";
+import { createConnectorRemoteSource } from "../../mcp-registry/client/connectors.ts";
 
 /** 客户端 cordis ctx 的最小面。 */
 interface ClientCtx {
@@ -83,13 +84,16 @@ export function installApplier(ctx: unknown): void {
     if (source === undefined) diagnostics.errors.push("sessions: 服务缺失，useCurrentWorkspace 将返回 undefined");
   });
 
+  let getRemote: () => unknown = () => undefined;
+  step("registry-remote", () => {
+    getRemote = createConnectorRemoteSource(ctx);
+  });
+
   const slots = view.slots;
   if (slots === undefined) {
     diagnostics.errors.push("slots: 服务缺失，页面未注册");
   } else {
-    step("panel", () =>
-      disposers.push(registerCapabilityHubPanel(slots, () => view.get?.("remote", false) ?? view.remote)),
-    );
+    step("panel", () => disposers.push(registerCapabilityHubPanel(slots, getRemote)));
     step("row-config", () => disposers.push(registerRowConfig(slots, layout)));
   }
 

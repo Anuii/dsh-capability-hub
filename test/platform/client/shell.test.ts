@@ -79,3 +79,9 @@ test("kit 预览只在 URL 带 hubKitPreview 时出现", () => {
   assert.ok(panel.includes("KitPreview"));
   assert.ok(panel.includes("hubKitPreview"));
 });
+
+test("MCP 发现通过可选 remote.connectors 作用域获取连接器，不绕过 inject", () => {
+  assert.ok(applier.includes("createConnectorRemoteSource"));
+  assert.equal(applier.includes('view.get?.("remote", false)'), false);
+  assert.equal(applier.split("registerCapabilityHubPanel(slots").length - 1, 1);
+});

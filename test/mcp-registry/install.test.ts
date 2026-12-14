@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connect, type Target } from "../../src/mcp-registry/client/connectors.ts";
+import { connect, createConnectorRemoteSource, type Target } from "../../src/mcp-registry/client/connectors.ts";
 import { RegistryStore } from "../../src/mcp-registry/client/store.ts";
 import type { RegistryItem, RegistryPage, ConnectorDraft } from "../../src/mcp-registry/contract/registry.ts";
 
@@ -55,7 +55,7 @@ function fixture(answer: unknown = { ok: true }) {
     },
   };
   const store = new RegistryStore({ search, target: (s) => connect(() => remote, s) });
-  return { store, calls, disposed: () => disposed };
+  return { store, calls, remote, disposed: () => disposed };
 }
 
 test("从官方订阅只取名字和版本，明确确认后仅新增一次；不会发送行 id 或覆盖已有配置", async () => {
@@ -98,6 +98,37 @@ test("从官方订阅只取名字和版本，明确确认后仅新增一次；�
   });
   assert.equal(store.state.get().form, undefined);
   assert.equal(store.state.get().installed, "example-2");
+});
+
+test("可选连接器作用域支持迟到接入、失效清理和重新接入", async () => {
+  let injections = 0;
+  let scoped: ((remote: unknown) => void) | undefined;
+  const disposers: Array<() => void> = [];
+  const getRemote = createConnectorRemoteSource({
+    inject(
+      dependencies: string[],
+      callback: (scope: { remote: unknown; effect: (dispose: () => () => void) => void }) => void,
+    ) {
+      injections++;
+      assert.deepEqual(dependencies, ["remote", "remote.connectors"]);
+      scoped = (remote) => callback({ remote, effect: (dispose) => disposers.push(dispose()) });
+    },
+  });
+  assert.equal(await connect(getRemote, new AbortController().signal), undefined);
+  const { calls, remote } = fixture();
+  scoped!(remote);
+  const target = await connect(getRemote, new AbortController().signal);
+  assert.ok(target);
+  assert.equal(await target.add({} as ConnectorDraft), "saved");
+  assert.equal(calls.length, 1);
+  scoped!(remote);
+  disposers[0]();
+  assert.equal(getRemote(), remote);
+  disposers[1]();
+  assert.equal(getRemote(), undefined);
+  scoped!(remote);
+  assert.equal(getRemote(), remote);
+  assert.equal(injections, 1);
 });
 
 test("官方服务缺失或不可用仍可浏览；仅支持查看的条目不启动连接器订阅", async () => {

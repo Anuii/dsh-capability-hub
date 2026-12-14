@@ -15,6 +15,29 @@ export interface Target {
   add(draft: ConnectorDraft): Promise<"saved" | "conflict" | "refused" | "unknown">;
 }
 
+interface RemoteScope {
+  remote?: unknown;
+  effect?(callback: () => () => void, label?: string): unknown;
+}
+
+/** 可选订阅官方连接器；根面板不依赖它，缺席时 MCP 发现仍能只读浏览。 */
+export function createConnectorRemoteSource(ctx: unknown): () => unknown {
+  const view = ctx as { inject?(dependencies: string[], callback: (scope: RemoteScope) => void): unknown };
+  let active: { remote: unknown } | undefined;
+  view.inject?.(["remote", "remote.connectors"], (scope) => {
+    if (!scope.remote || !scope.effect) return;
+    const current = { remote: scope.remote };
+    active = current;
+    scope.effect(
+      () => () => {
+        if (active === current) active = undefined;
+      },
+      "capability-hub: MCP connector scope",
+    );
+  });
+  return () => active?.remote;
+}
+
 // 与 DSH 的「添加 MCP 服务器」使用同一个 owner-only Remote。只取一帧，
 // 不保留 raw 配置，不传行 id（只新增），也绝不在失败后重放安装。
 export async function connect(getRemote: () => unknown, signal: AbortSignal): Promise<Target | undefined> {
